@@ -21,6 +21,7 @@ const {
   loadTodayData,
   pruneOldDailyKeys,
   recordRecentQuestions,
+  writeAiCache,
 } = await import('../js/storage.js');
 
 // 暫時攔下 console.error（logError 的輸出），回傳被記錄的 JSON 物件。
@@ -199,4 +200,9 @@ test('loadTodayData：三題的合法資料照常合併', () => {
   const { result, logs } = captureErrors(() => loadTodayData('2026-11-13'));
   assert.deepEqual(result, { ...TODAY_DEF, ...saved });
   assert.equal(logs.length, 0);
+});
+
+test('writeAiCache：只寫快取本身，不另存 AI 旗標（出題來源只記在今日進度，Issue #87）', () => {
+  writeAiCache('2026-11-13', 'easy', [{ q: 'a' }, { q: 'b' }, { q: 'c' }]);
+  assert.deepEqual([...mem.keys()], ['brain-game:ai-cache:2026-11-13:easy:v0']);
 });
