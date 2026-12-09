@@ -1,6 +1,7 @@
 // localStorage 存取層：所有 key 沿用既有命名空間，升級不影響舊使用者資料。
 import { APP_NAMESPACE } from './config.js';
 import { logError } from './logger.js';
+import { emptyDay, normalizeDay } from './day.js';
 
 function read(key) {
   try {
@@ -50,19 +51,14 @@ export function pruneOldDailyKeys(cutoffDateKey) {
 }
 
 export function loadTodayData(today) {
-  const def = { steps: null, questions: null, answers: [], completed: false, aiGenerated: false };
   const saved = readJson(`today:${today}`);
-  if (!saved) return def;
-  const ok =
-    typeof saved === 'object' &&
-    !Array.isArray(saved) &&
-    (saved.questions == null || (Array.isArray(saved.questions) && saved.questions.length === 3)) &&
-    (saved.answers === undefined || Array.isArray(saved.answers));
-  if (!ok) {
+  if (!saved) return emptyDay();
+  const day = normalizeDay(saved);
+  if (!day) {
     logError({ op: 'loadTodayData', today }, new Error('today 結構不符，改用預設值'));
-    return def;
+    return emptyDay();
   }
-  return { ...def, ...saved };
+  return day;
 }
 
 export function saveTodayData(today, data) {

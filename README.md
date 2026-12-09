@@ -11,6 +11,7 @@ css/styles.css              樣式（rem 單位、響應式斷點、無障礙焦
 js/
   config.js                 執行期設定（CI 注入 GA ID 與 AI proxy 網址）
   logic.js                  純函式遊戲邏輯（可在 Node 直接測試）
+  day.js                    當日狀態：「一天」的形狀與開始、作答、完成、重新挑戰等轉移（純函式）
   fallback-questions.js     內建 120 題 fallback 題庫
   storage.js                localStorage 存取（含近期出題記錄、字體偏好）
   ai.js                     AI 出題（一律經由後端 proxy，前端無金鑰）
