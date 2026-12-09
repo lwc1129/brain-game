@@ -1,8 +1,5 @@
 import { QB_FALLBACK } from './fallback-questions.js';
 import {
-  applyDailyResult,
-  computeScore,
-  countCorrect,
   effectiveStreak,
   formatDateKey,
   formatFullDate,
@@ -10,7 +7,6 @@ import {
   isValidQuestionBank,
   pickQuestions,
   QUESTIONS_PER_DAY,
-  revertDailyResult,
   settleWithin,
   shuffleOptions,
   yesterdayKey,
@@ -29,6 +25,7 @@ import {
   saveHistory,
   saveTodayData,
 } from './storage.js';
+import { answerQuestion, emptyDay, finishDay, retryDay, startDay, summarizeDay } from './day.js';
 import { aiEnabled, clearInflight, fetchAiQuestions, prefetchAiQuestions } from './ai.js';
 import { initAnalytics, trackEvent } from './analytics.js';
 import { logError } from './logger.js';
@@ -140,7 +137,21 @@ function syncToday() {
 
 function syncAiGeneratedFlag() {
   if (!_data?.questions || _data.steps == null || _data.aiGenerated) return;
-  if (isAiGeneratedForDiff(TODAY, getDiff(_data.steps).key)) _data.aiGenerated = true;
+  if (isAiGeneratedForDiff(TODAY, getDiff(_data.steps).key)) _data = { ..._data, aiGenerated: true };
+}
+
+// 唯一的「指派 → 存檔 → 重繪」路徑：今日進度與歷史的每次修改都經過這裡，
+// 由 day.js 的轉移算出下一個狀態後交進來。
+function commit({ day, hist }) {
+  if (day && day !== _data) {
+    _data = day;
+    saveTodayData(TODAY, _data);
+  }
+  if (hist && hist !== _hist) {
+    _hist = hist;
+    saveHistory(_hist);
+  }
+  render();
 }
 
 function clearLoadingMsgTimer() {
@@ -196,107 +207,77 @@ async function handleStartGame(steps) {
   }
 }
 
-async function startGame(v, diff) {
-  _data.steps = v;
-  _data.answers = [];
-  _data.aiGenerated = false;
+async function startGame(steps, diff) {
+  let questions = null;
+  let aiGenerated = false;
   if (aiEnabled()) {
     clearLoadingMsgTimer();
     _loadingMsgTimer = renderLoading(mainArea(), diff.label, clearLoadingMsgTimer);
     const aiQs = await fetchAiQuestions(TODAY, diff.key);
     clearLoadingMsgTimer();
     if (aiQs) {
-      _data.questions = shuffleOptions(aiQs);
-      _data.aiGenerated = true;
-    } else {
-      await waitForBank();
-      _data.questions = pickFromBank(diff.key);
+      questions = shuffleOptions(aiQs);
+      aiGenerated = true;
     }
-  } else {
-    await waitForBank();
-    _data.questions = pickFromBank(diff.key);
   }
-  saveTodayData(TODAY, _data);
+  if (!questions) {
+    await waitForBank();
+    questions = pickFromBank(diff.key);
+  }
   trackEvent('start_game', {
-    steps: _data.steps,
+    steps,
     difficulty_level: diff.key,
-    source: _data.aiGenerated ? 'ai' : 'static',
+    source: aiGenerated ? 'ai' : 'static',
   });
-  render();
+  commit({ day: startDay(_data, { steps, questions, aiGenerated }) });
 }
 
 function renderQ() {
-  const diff = getDiff(_data.steps);
-  mainArea().innerHTML = buildQuestionHtml(_data, diff);
+  mainArea().innerHTML = buildQuestionHtml(_data, summarizeDay(_data));
   bindQuestionEvents(
-    _data,
-    (i, answer) => {
-      _data.answers[i] = answer;
-      saveTodayData(TODAY, _data);
+    (i, option) => {
+      const day = answerQuestion(_data, i, option);
+      if (day === _data) return;
       trackEvent('answer_question', {
         question_index: i,
-        is_correct: answer === _data.questions[i].a ? 1 : 0,
+        is_correct: option === _data.questions[i].a ? 1 : 0,
         difficulty_level: getDiff(_data.steps).key,
       });
-      render();
+      commit({ day });
     },
     () => {
-      _data.completed = true;
-      const c = countCorrect(_data.answers, _data.questions);
-      const sc = computeScore(c);
+      const next = finishDay(_data, _hist, { today: TODAY, yesterday: yesterdayKey(NOW) });
+      if (!next.result) return;
       trackEvent('complete_game', {
-        total_score: sc,
-        correct_count: c,
+        total_score: next.result.score,
+        correct_count: next.result.correct,
         difficulty_level: getDiff(_data.steps).key,
         source: _data.aiGenerated ? 'ai' : 'static',
         steps: _data.steps,
       });
-      _hist = applyDailyResult(_hist, {
-        today: TODAY,
-        yesterday: yesterdayKey(NOW),
-        steps: _data.steps,
-        correct: c,
-        score: sc,
-      });
-      saveTodayData(TODAY, _data);
-      saveHistory(_hist);
-      render();
+      commit(next);
     }
   );
 }
 
 function renderComplete() {
-  const c = countCorrect(_data.answers, _data.questions);
-  const sc = computeScore(c);
-  const diff = getDiff(_data.steps);
-  const dots = _data.questions
-    .map((_, i) => (_data.answers[i] === _data.questions[i].a ? '🟢' : '🔴'))
-    .join(' ');
-  const txt = buildShareText(TODAY, _data, c, dots);
-  mainArea().innerHTML = buildCompleteHtml(TODAY, _data, c, sc, diff, displayHist(), dots);
+  const summary = summarizeDay(_data);
+  const txt = buildShareText(TODAY, _data, summary);
+  mainArea().innerHTML = buildCompleteHtml(TODAY, _data, summary, displayHist());
   bindCompleteEvents(
     txt,
-    sc,
-    c,
-    () => {
-      // 返回主頁：清空當日進度並落地，避免 memory/localStorage 不一致與重整跳回完成頁（#33）。
-      // 不撤銷成績——重玩計分由 applyDailyResult 同日冪等保護；正式重挑戰走「重新挑戰」。
-      _data = { steps: null, questions: null, answers: [], completed: false, aiGenerated: false };
-      saveTodayData(TODAY, _data);
-      renderStep();
-    },
+    // 返回主頁：回到空白的一天並落地，避免 memory/localStorage 不一致與重整跳回完成頁（#33）。
+    // 不撤銷成績——重玩計分由 applyDailyResult 同日冪等保護；正式重挑戰走「重新挑戰」。
+    () => commit({ day: emptyDay() }),
     () => {
       // 確認步驟由 bindCompleteEvents 的頁內確認面板處理（取代原生 confirm）。
-      trackEvent('retry_game', { previous_score: sc });
-      _hist = revertDailyResult(_hist, { today: TODAY, score: sc });
+      trackEvent('retry_game', { previous_score: summary.score });
+      const next = retryDay(_data, _hist, { today: TODAY });
       bumpAiRetryVersion(TODAY);
       clearInflight();
-      _data = { steps: null, questions: null, answers: [], completed: false, aiGenerated: false };
-      saveTodayData(TODAY, _data);
-      saveHistory(_hist);
-      render();
+      commit(next);
     },
-    (shareSc, shareC) => trackEvent('share_result', { score: shareSc, correct_count: shareC })
+    () => trackEvent('share_result', { score: summary.score, correct_count: summary.correct })
   );
 }
 
