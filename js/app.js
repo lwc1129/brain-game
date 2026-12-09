@@ -8,7 +8,6 @@ import {
   formatFullDate,
   getDiff,
   isValidQuestionBank,
-  MAX_STEPS,
   pickQuestions,
   QUESTIONS_PER_DAY,
   revertDailyResult,
@@ -36,7 +35,7 @@ import { logError } from './logger.js';
 import { buildCompleteHtml, buildShareText, bindCompleteEvents } from './render/complete.js';
 import { renderLoading } from './render/loading.js';
 import { buildQuestionHtml, bindQuestionEvents } from './render/question.js';
-import { buildStepHtml, bindStepInput, bindStartButton, showStepError } from './render/step.js';
+import { buildStepHtml, bindStepInput, bindStartButton } from './render/step.js';
 
 // 頁面可能跨午夜一直開著（長輩常不關分頁），日期必須可重新同步，見 syncToday()。
 let NOW = new Date();
@@ -180,7 +179,8 @@ function renderStep() {
   });
 }
 
-async function handleStartGame() {
+// steps 已由步數畫面驗證；按鈕與輸入框的鎖定也由步數畫面處理。
+async function handleStartGame(steps) {
   // 出題中（等 AI 或背景題庫）再按開始一律忽略，避免兩次出題寫進同一份 _data。
   if (_starting) return;
   // 步數頁停留跨過午夜後才按開始：先換日，成績才會記在正確的日期。
@@ -188,25 +188,11 @@ async function handleStartGame() {
     render();
     return;
   }
-  const v = parseInt(document.getElementById('si').value, 10);
-  if (isNaN(v) || v < 0 || v > MAX_STEPS) {
-    showStepError();
-    return;
-  }
-  const diff = getDiff(v);
   _starting = true;
-  // 等待期間鎖住按鈕與輸入框，讓長輩知道已經按到了，也避免改步數造成難度與題目不一致。
-  const btn = document.getElementById('startBtn');
-  const input = document.getElementById('si');
-  btn.disabled = true;
-  input.disabled = true;
   try {
-    await startGame(v, diff);
+    await startGame(steps, getDiff(steps));
   } finally {
     _starting = false;
-    // startGame 成功時已換到題目畫面；只有仍停在步數頁時才需要解鎖。
-    if (btn.isConnected) btn.disabled = false;
-    if (input.isConnected) input.disabled = false;
   }
 }
 

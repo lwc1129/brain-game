@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  MAX_STEPS,
+  parseSteps,
   applyDailyResult,
   checkArithmeticAnswer,
   computeScore,
@@ -708,3 +710,21 @@ test('settleWithin：非 promise 值直接視為已完成', async () => {
     }
   });
 }
+
+test('parseSteps：0 到 MAX_STEPS 的整數回傳數字', () => {
+  assert.equal(parseSteps('0'), 0);
+  assert.equal(parseSteps('4500'), 4500);
+  assert.equal(parseSteps(String(MAX_STEPS)), MAX_STEPS);
+  assert.equal(parseSteps(' 3000 '), 3000);
+});
+
+test('parseSteps：空白、非數字、負數、超過上限回 null', () => {
+  for (const raw of ['', '   ', 'abc', '-1', String(MAX_STEPS + 1), undefined, null]) {
+    assert.equal(parseSteps(raw), null, `輸入 ${JSON.stringify(raw)}`);
+  }
+});
+
+test('parseSteps：沿用 parseInt 的寬鬆規則（小數取整數部分、數字後的文字忽略）', () => {
+  assert.equal(parseSteps('4500.9'), 4500);
+  assert.equal(parseSteps('12abc'), 12);
+});
