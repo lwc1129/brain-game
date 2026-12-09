@@ -13,7 +13,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { buildStepHtml } from '../js/render/step.js';
 import { buildQuestionHtml } from '../js/render/question.js';
 import { buildCompleteHtml, buildShareText } from '../js/render/complete.js';
-import { computeScore, countCorrect, getDiff } from '../js/logic.js';
+import { summarizeDay } from '../js/day.js';
 
 const FIXTURE = new URL('./fixtures/render-snapshots.json', import.meta.url);
 const UPDATE = process.env.UPDATE_SNAPSHOTS === '1';
@@ -50,14 +50,6 @@ const day = (steps, answers, aiGenerated = false) => ({
   aiGenerated,
 });
 
-// 完成頁與分享文字所需的衍生值，照主程式現行算法（js/app.js renderComplete）。
-function completeArgs(d) {
-  const c = countCorrect(d.answers, d.questions);
-  const sc = computeScore(c);
-  const dots = d.questions.map((q, i) => (d.answers[i] === q.a ? '🟢' : '🔴')).join(' ');
-  return { c, sc, dots, diff: getDiff(d.steps) };
-}
-
 function snap(name, output) {
   actual[name] = output;
   if (UPDATE) return;
@@ -74,7 +66,7 @@ for (const [name, d] of [
   ['question/all-answered-ai-easy', day(4500, ['7', '秋', '"20"'], true)],
   ['question/all-correct-super-easy', day(8000, ['7', '秋', '16'])],
 ]) {
-  test(`題目頁：${name}`, () => snap(name, buildQuestionHtml(d, getDiff(d.steps))));
+  test(`題目頁：${name}`, () => snap(name, buildQuestionHtml(d, summarizeDay(d))));
 }
 
 for (const [name, d, hist] of [
@@ -84,9 +76,9 @@ for (const [name, d, hist] of [
   ['complete/0-correct', day(99999, ['6', '夏', '10']), HIST],
 ]) {
   test(`完成頁與分享文字：${name}`, () => {
-    const { c, sc, dots, diff } = completeArgs(d);
-    snap(name, buildCompleteHtml(TODAY, d, c, sc, diff, hist, dots));
-    snap(`${name}/share-text`, buildShareText(TODAY, d, c, dots));
+    const summary = summarizeDay(d);
+    snap(name, buildCompleteHtml(TODAY, d, summary, hist));
+    snap(`${name}/share-text`, buildShareText(TODAY, d, summary));
   });
 }
 

@@ -1,5 +1,5 @@
 import { statRowHtml, historyRowsHtml, qSourceLabel, sourceBannerHtml } from './helpers.js';
-import { QUESTIONS_PER_DAY, shareMsg } from '../logic.js';
+import { getDiff, QUESTIONS_PER_DAY, shareMsg } from '../logic.js';
 import { logError } from '../logger.js';
 
 export const COPY_FEEDBACK_MS = 2000;
@@ -16,7 +16,13 @@ function canNativeShare() {
   return typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 }
 
-function shareCardHtml(today, data, c, sc, diff, hist, dots) {
+// 每題對錯的圓點，分享卡與分享文字共用。
+function marksDots(marks) {
+  return marks.map((ok) => (ok ? '🟢' : '🔴')).join(' ');
+}
+
+function shareCardHtml(today, day, summary, hist) {
+  const { correct: c, score: sc } = summary;
   const emoji = c === 3 ? '🏆' : c === 2 ? '🎯' : c === 1 ? '💡' : '🌱';
   return `
     <div class="share-card" role="status">
@@ -24,27 +30,28 @@ function shareCardHtml(today, data, c, sc, diff, hist, dots) {
       <div class="sd">${today.replace(/-/g, '/')}　每日認知挑戰</div>
       <div class="st">今日完成！</div>
       <div class="share-stats">
-        <div class="ss"><div class="ss-n">${Number(data.steps).toLocaleString()}</div><div class="ss-l">今日步數</div></div>
+        <div class="ss"><div class="ss-n">${Number(day.steps).toLocaleString()}</div><div class="ss-l">今日步數</div></div>
         <div class="ss"><div class="ss-n">${c} / ${QUESTIONS_PER_DAY}</div><div class="ss-l">答對題數</div></div>
         <div class="ss"><div class="ss-n">+${sc}</div><div class="ss-l">今日得分</div></div>
       </div>
-      <div class="sdiff">${diff.label}　·　${qSourceLabel(data.aiGenerated)}</div>
+      <div class="sdiff">${getDiff(day.steps).label}　·　${qSourceLabel(day.aiGenerated)}</div>
       <div class="smsg">${shareMsg(c)}</div>
       <div class="sstreak">🔥 連續達標 ${hist.streak} 天｜累積 ${hist.total} 分</div>
-      <div class="sdots" aria-hidden="true">${dots}</div>
+      <div class="sdots" aria-hidden="true">${marksDots(summary.marks)}</div>
     </div>`;
 }
 
-export function buildCompleteHtml(today, data, c, sc, diff, hist, dots) {
+// day：今日進度；summary：summarizeDay(day) 的結果；hist：顯示用歷史。
+export function buildCompleteHtml(today, day, summary, hist) {
   const logH = hist.log.length ? historyRowsHtml(hist) : '<div class="history-empty">尚無記錄</div>';
-  return `${shareCardHtml(today, data, c, sc, diff, hist, dots)}
-    ${sourceBannerHtml(data.aiGenerated)}
+  return `${shareCardHtml(today, day, summary, hist)}
+    ${sourceBannerHtml(day.aiGenerated)}
     <div class="action-row">
       <button class="btn-share" id="copyBtn">${shareButtonLabel(canNativeShare())}</button>
       <button class="btn-retry" id="retryBtn" aria-controls="retryConfirm" aria-expanded="false">重新挑戰</button>
     </div>
     <div class="confirm-panel" id="retryConfirm" role="group" aria-labelledby="retryConfirmMsg" hidden>
-      <div class="confirm-msg" id="retryConfirmMsg">確定要重新挑戰嗎？<br>今日得分 +${sc} 將會扣除。</div>
+      <div class="confirm-msg" id="retryConfirmMsg">確定要重新挑戰嗎？<br>今日得分 +${summary.score} 將會扣除。</div>
       <div class="confirm-actions">
         <button type="button" class="btn-confirm-yes" id="retryYes">確定重新挑戰</button>
         <button type="button" class="btn-confirm-no" id="retryNo">取消</button>
@@ -64,8 +71,9 @@ export function buildCompleteHtml(today, data, c, sc, diff, hist, dots) {
     <div class="fnote">截圖或按上方的分享按鈕，把今日成果傳給家人 😊</div>`;
 }
 
-export function buildShareText(today, data, c, dots) {
-  return `📅 ${today.replace(/-/g, '/')}\n👟 今日步數：${Number(data.steps).toLocaleString()} 步\n🧠 答題成績：${c}/${QUESTIONS_PER_DAY} 題\n${dots}\n${shareMsg(c)}\n每日認知挑戰 ✨ 一起來動動腦：\n${SHARE_URL}`;
+export function buildShareText(today, day, summary) {
+  const c = summary.correct;
+  return `📅 ${today.replace(/-/g, '/')}\n👟 今日步數：${Number(day.steps).toLocaleString()} 步\n🧠 答題成績：${c}/${QUESTIONS_PER_DAY} 題\n${marksDots(summary.marks)}\n${shareMsg(c)}\n每日認知挑戰 ✨ 一起來動動腦：\n${SHARE_URL}`;
 }
 
 // 剪貼簿不可用或被拒時，在頁面上顯示可長按複製的文字框（取代原生 prompt）。
@@ -132,9 +140,9 @@ function bindRetryConfirm(onRetry) {
   document.getElementById('retryYes').addEventListener('click', onRetry);
 }
 
-export function bindCompleteEvents(txt, sc, c, onBack, onRetry, onShare) {
+export function bindCompleteEvents(txt, onBack, onRetry, onShare) {
   document.getElementById('copyBtn').addEventListener('click', () => {
-    onShare(sc, c);
+    onShare();
     shareResult(txt);
   });
   document.getElementById('backBtn').addEventListener('click', onBack);

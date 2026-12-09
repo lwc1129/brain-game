@@ -1,7 +1,7 @@
 import { escapeHtml, qSourceTagClass, qSourceLabel, sourceBannerHtml } from './helpers.js';
-import { QUESTIONS_PER_DAY } from '../logic.js';
+import { getDiff } from '../logic.js';
 
-function questionCardHtml(q, i, diff, answered, ans) {
+function questionCardHtml(q, i, diff, aiGenerated, answered, ans) {
   const ok = answered && ans === q.a;
   const safeQ = escapeHtml(q.q);
   const safeA = escapeHtml(q.a);
@@ -19,47 +19,43 @@ function questionCardHtml(q, i, diff, answered, ans) {
   const res = answered
     ? `<div class="q-result show ${ok ? 'ok' : 'fail'}" role="status">${ok ? '✓ 答對了！+10分' : '✗ 正確答案是「' + safeA + '」'}</div>`
     : '';
-  const tag = qSourceTagClass(diff.aiGenerated);
-  const label = qSourceLabel(diff.aiGenerated);
+  const tag = qSourceTagClass(aiGenerated);
+  const label = qSourceLabel(aiGenerated);
   return `<section class="question-card ${answered ? 'done' : ''}" aria-labelledby="qt${i}">
     <div class="q-header"><div class="q-num" id="qn${i}">第 ${i + 1} 題 / 3</div><div class="${tag}">${label}｜${diff.label}</div></div>
     <div class="q-text" id="qt${i}">${safeQ}</div>
     <div class="q-options" role="group" aria-labelledby="qn${i}">${opts}</div>${res}</section>`;
 }
 
-export function buildQuestionHtml(data, diff) {
-  const qH = data.questions
+// day：今日進度；summary：summarizeDay(day) 的結果。
+export function buildQuestionHtml(day, summary) {
+  const diff = getDiff(day.steps);
+  const qH = day.questions
     .map((q, i) => {
-      const ans = data.answers[i];
-      return questionCardHtml(q, i, { ...diff, aiGenerated: data.aiGenerated }, ans !== undefined, ans);
+      const ans = day.answers[i];
+      return questionCardHtml(q, i, diff, day.aiGenerated, ans !== undefined, ans);
     })
     .join('');
-  const allDone =
-    data.answers.length === QUESTIONS_PER_DAY &&
-    data.questions.every((_, i) => data.answers[i] !== undefined);
-  const finishBtn = allDone
+  const finishBtn = summary.allAnswered
     ? `<button class="btn-main" id="finishBtn" style="background:var(--accent);">完成！查看今日成果</button>`
     : '';
   return `
     <div class="card steps-summary">
       <div class="steps-summary-row">
         <span class="steps-summary-label">今日步數</span>
-        <span class="steps-summary-value">${Number(data.steps).toLocaleString()} 步</span>
+        <span class="steps-summary-value">${Number(day.steps).toLocaleString()} 步</span>
       </div>
       <div class="steps-summary-diff">${diff.label}</div>
     </div>
-    ${sourceBannerHtml(data.aiGenerated)}
+    ${sourceBannerHtml(day.aiGenerated)}
     ${qH}
     ${finishBtn}`;
 }
 
-export function bindQuestionEvents(data, onAnswer, onFinish) {
+// 已作答的題目由 answerQuestion 擋下（原樣回傳），這裡不再重複判斷。
+export function bindQuestionEvents(onAnswer, onFinish) {
   document.querySelectorAll('.q-opt:not([disabled])').forEach((b) => {
-    b.addEventListener('click', () => {
-      const i = parseInt(b.dataset.i, 10);
-      if (data.answers[i] !== undefined) return;
-      onAnswer(i, b.dataset.o);
-    });
+    b.addEventListener('click', () => onAnswer(parseInt(b.dataset.i, 10), b.dataset.o));
   });
   const fb = document.getElementById('finishBtn');
   if (fb) fb.addEventListener('click', onFinish);

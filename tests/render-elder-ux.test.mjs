@@ -20,10 +20,15 @@ import { MAX_STEPS } from '../js/logic.js';
 
 const data = { steps: 5234, questions: [{}, {}, {}], answers: [], aiGenerated: false };
 const hist = { total: 100, streak: 3, lastDate: '2026-06-10', log: [], days: 4 };
-const diff = { key: 'easy', label: '簡單 👍' };
+// 完成頁只讀摘要的答對數、分數與每題對錯。
+const summary = (correct) => ({
+  correct,
+  score: correct * 10 + (correct === 3 ? 5 : 0),
+  marks: [0, 1, 2].map((i) => i < correct),
+});
 
 test('buildShareText：最後一行是網址，家人收到可直接點開', () => {
-  const txt = buildShareText('2026-06-10', data, 2, '🟢 🟢 🔴');
+  const txt = buildShareText('2026-06-10', data, summary(2));
   assert.equal(txt.split('\n').at(-1), SHARE_URL);
   assert.ok(txt.includes('5,234 步'));
   assert.ok(txt.includes('2/3 題'));
@@ -56,7 +61,7 @@ test('shareButtonLabel：支援系統分享時顯示「分享給家人」，否�
 });
 
 test('buildCompleteHtml：重新挑戰的確認面板預設隱藏，並寫出會扣除的分數', () => {
-  const html = buildCompleteHtml('2026-06-10', data, 3, 35, diff, hist, '🟢 🟢 🟢');
+  const html = buildCompleteHtml('2026-06-10', data, summary(3), hist);
   assert.match(html, /id="retryConfirm"[^>]*hidden/);
   assert.ok(html.includes('今日得分 +35 將會扣除'));
   assert.ok(html.includes('id="retryYes"'));
@@ -65,7 +70,7 @@ test('buildCompleteHtml：重新挑戰的確認面板預設隱藏，並寫出會
 });
 
 test('buildCompleteHtml：複製失敗時的備援文字框預設隱藏', () => {
-  const html = buildCompleteHtml('2026-06-10', data, 1, 10, diff, hist, '🟢 🔴 🔴');
+  const html = buildCompleteHtml('2026-06-10', data, summary(1), hist);
   assert.match(html, /id="copyFallback"[^>]*hidden/);
   assert.ok(html.includes('<textarea id="copyFallbackText" readonly'));
 });
@@ -100,7 +105,7 @@ test('buildStepHtml：步數輸入框以 aria-describedby 關聯錯誤提示', (
 });
 
 test('buildCompleteHtml：確認面板為頁內群組（非 modal），不宣告 alertdialog', () => {
-  const html = buildCompleteHtml('2026-06-10', data, 3, 35, diff, hist, '🟢 🟢 🟢');
+  const html = buildCompleteHtml('2026-06-10', data, summary(3), hist);
   assert.match(html, /id="retryConfirm" role="group"/);
   assert.ok(!html.includes('alertdialog'));
 });
