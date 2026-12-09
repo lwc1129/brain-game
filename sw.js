@@ -14,6 +14,7 @@ const PRECACHE = [
   './js/ai.js',
   './js/analytics.js',
   './js/config.js',
+  './js/day.js',
   './js/fallback-questions.js',
   './js/logger.js',
   './js/logic.js',
