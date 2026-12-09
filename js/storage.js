@@ -30,7 +30,8 @@ function readJson(key) {
   }
 }
 
-// 每日資料只保留最近幾天；更早的 today / ai-cache / ai-flag / ai-retry 一律清掉。
+// 每日資料只保留最近幾天；更早的 today / ai-cache / ai-retry 一律清掉
+// （舊版留下的 ai-flag 鍵也帶日期，一併清掉）。
 // 這些鍵只有當天會被讀取，保留 7 天是為了跨日與時區邊界留餘裕。
 export const DAILY_KEY_KEEP_DAYS = 7;
 
@@ -115,7 +116,7 @@ export function saveFontScale(scale) {
 }
 
 // ── AI 出題快取 ──────────────────────────────────────────────────────────
-export function getAiRetryVersion(today) {
+function getAiRetryVersion(today) {
   const v = parseInt(read(`ai-retry:${today}`), 10);
   return Number.isFinite(v) ? v : 0;
 }
@@ -133,11 +134,7 @@ export function readAiCache(today, diffKey) {
   return Array.isArray(p) && p.length === 3 ? p : null;
 }
 
+// 出題來源只記在今日進度的 aiGenerated（見 js/day.js），快取不再另存旗標（Issue #87）。
 export function writeAiCache(today, diffKey, questions) {
   write(aiCacheKey(today, diffKey), JSON.stringify(questions));
-  write(`ai-flag:${aiCacheKey(today, diffKey)}`, '1');
-}
-
-export function isAiGeneratedForDiff(today, diffKey) {
-  return read(`ai-flag:${aiCacheKey(today, diffKey)}`) === '1';
 }

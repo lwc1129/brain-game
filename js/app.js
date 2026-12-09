@@ -14,7 +14,6 @@ import {
 import {
   bumpAiRetryVersion,
   DAILY_KEY_KEEP_DAYS,
-  isAiGeneratedForDiff,
   loadFontScale,
   loadHistory,
   loadRecentQuestionTexts,
@@ -131,13 +130,7 @@ function syncToday() {
   document.getElementById('todayDate').textContent = formatFullDate(NOW);
   _data = loadTodayData(TODAY);
   _hist = loadHistory();
-  syncAiGeneratedFlag();
   return true;
-}
-
-function syncAiGeneratedFlag() {
-  if (!_data?.questions || _data.steps == null || _data.aiGenerated) return;
-  if (isAiGeneratedForDiff(TODAY, getDiff(_data.steps).key)) _data = { ..._data, aiGenerated: true };
 }
 
 // 唯一的「指派 → 存檔 → 重繪」路徑：今日進度與歷史的每次修改都經過這裡，
@@ -291,7 +284,6 @@ async function init() {
   pruneOldDailyKeys(formatDateKey(cutoff));
   _data = loadTodayData(TODAY);
   _hist = loadHistory();
-  syncAiGeneratedFlag();
   render();
   // 從背景切回分頁時檢查是否已換日；換日則回到新一天的畫面。
   document.addEventListener('visibilitychange', () => {

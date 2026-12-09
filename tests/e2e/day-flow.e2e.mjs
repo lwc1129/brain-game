@@ -167,3 +167,46 @@ test('e2e [day-flow]：一天的完整流程與 localStorage 狀態', async () =
     await ctx.close();
   }
 });
+
+// Issue #87：出題來源只由今日進度的 aiGenerated 記錄。
+// 舊版另存一份「AI 旗標」，載入時若旗標在就把今日改標成 AI 出題；
+// 旗標還在、但當天實際改用題庫出題時（例如 AI 快取損壞且重抓失敗），重新整理後會誤標成 AI。
+test('e2e [day-flow]：題庫出題的一天，即使殘留 AI 旗標，重新整理後仍標示為題庫出題', async () => {
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', timezoneId: 'Asia/Taipei' });
+  const page = await ctx.newPage();
+  await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort());
+  await page.clock.setFixedTime(new Date(`${TODAY}T10:00:00+08:00`));
+  const bankDay = {
+    steps: 4500,
+    questions: [
+      { q: '3 + 4 = ?', a: '7', opts: ['6', '7', '8', '9'], type: '計算' },
+      { q: '1, 2, 4, 8 下一個是？', a: '16', opts: ['10', '12', '16', '20'], type: '數列' },
+      { q: '「春」的相反季節是？', a: '秋', opts: ['夏', '秋', '冬', '春'], type: '常識' },
+    ],
+    answers: [],
+    completed: false,
+    aiGenerated: false,
+  };
+  await ctx.addInitScript(
+    ([key, day, flagKey]) => {
+      if (sessionStorage.getItem('seeded')) return;
+      sessionStorage.setItem('seeded', '1');
+      localStorage.setItem(key, JSON.stringify(day));
+      localStorage.setItem(flagKey, '1');
+    },
+    [TODAY_KEY, bankDay, `brain-game:ai-flag:ai-cache:${TODAY}:easy:v0`]
+  );
+  try {
+    await page.goto(baseUrl);
+    await page.waitForSelector('.q-opt');
+    assert.match(await page.textContent('.source-banner'), /今日由題庫出題/);
+    assert.match(await page.textContent('.q-tag'), /題庫出題/);
+    await page.reload();
+    await page.waitForSelector('.q-opt');
+    assert.match(await page.textContent('.source-banner'), /今日由題庫出題/);
+    const saved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).aiGenerated, TODAY_KEY);
+    assert.equal(saved, false);
+  } finally {
+    await ctx.close();
+  }
+});
