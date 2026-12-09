@@ -27,8 +27,15 @@ export const LIVE_QUESTION_TYPES = QUESTION_TYPES.filter((t) => t !== '記憶');
 export const MAX_QUESTION_LEN = 200;
 export const MAX_OPTION_LEN = 80;
 
-// 步數輸入上限，與 index.html #si 的 max 屬性對齊。
+// 步數輸入上限，與 render/step.js 步數輸入框的 max 屬性一致。
 export const MAX_STEPS = 99999;
+
+// 解析使用者輸入的步數：0 到 MAX_STEPS 的整數回傳該數字，否則回 null。
+// 即時難度提示與按下開始共用同一套規則。
+export function parseSteps(raw) {
+  const v = parseInt(raw, 10);
+  return Number.isNaN(v) || v < 0 || v > MAX_STEPS ? null : v;
+}
 
 export function formatDateKey(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
