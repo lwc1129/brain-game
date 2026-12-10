@@ -332,6 +332,27 @@ test('handler：CORS 來源不在白名單時回 403 且不設 CORS header', asy
   assert.equal(res.headers['access-control-allow-origin'], undefined);
 });
 
+// 處理順序：先檢查來源，再檢查 method 與難度。來源不合法時不論其他欄位，一律 403。
+for (const [name, overrides] of [
+  ['難度不合法', { body: { difficulty: 'nope' } }],
+  ['缺少難度', { body: {} }],
+  ['method 不是 POST', { method: 'GET' }],
+]) {
+  test(`handler：來源不合法且${name}時回 403（先檢查來源）`, async () => {
+    const req = makeReq({ origin: 'https://evil.example', ip: freshIp(), ...overrides });
+    const res = makeRes();
+    const orig = console.warn;
+    console.warn = () => {};
+    try {
+      await handler(req, res);
+    } finally {
+      console.warn = orig;
+    }
+    assert.equal(res.statusCode, 403);
+    assert.deepEqual(res.body, { error: 'origin not allowed' });
+  });
+}
+
 test('handler：origin 被拒絕時記錄結構化 warn log', async () => {
   const logs = [];
   const orig = console.warn;
@@ -344,8 +365,9 @@ test('handler：origin 被拒絕時記錄結構化 warn log', async () => {
     assert.equal(logs.length, 1);
     const entry = JSON.parse(logs[0]);
     assert.equal(entry.level, 'warn');
-    assert.equal(entry.ctx.origin, 'https://evil.example');
+    assert.ok(entry.ts);
     assert.equal(entry.msg, 'origin not allowed');
+    assert.deepEqual(entry.ctx, { origin: 'https://evil.example' });
   } finally {
     console.warn = orig;
   }
@@ -376,8 +398,9 @@ test('handler：rate limit 觸發時記錄結構化 warn log', async () => {
     assert.ok(rlLog, '應有 rate limit warn log');
     const entry = JSON.parse(rlLog);
     assert.equal(entry.level, 'warn');
-    assert.equal(entry.ctx.clientKey, ip);
-    assert.equal(entry.ctx.remaining, 0);
+    assert.ok(entry.ts);
+    assert.equal(entry.msg, 'rate limit exceeded');
+    assert.deepEqual(entry.ctx, { clientKey: ip, remaining: 0 });
   } finally {
     restore();
     console.warn = orig;
@@ -627,9 +650,13 @@ test('handler：Gemini fetch 逾時時回 502 並記錄 TimeoutError', async () 
   const entry = JSON.parse(errors.find((m) => m.includes('Gemini 呼叫例外')) || '{}');
   assert.equal(entry.level, 'error');
   assert.ok(entry.ts);
-  assert.equal(entry.ctx.diffKey, 'easy');
-  assert.equal(entry.ctx.errorName, 'TimeoutError');
-  assert.equal(entry.ctx.timeoutMs, GEMINI_TIMEOUT_MS);
+  assert.equal(entry.msg, 'Gemini 呼叫例外');
+  assert.deepEqual(entry.ctx, {
+    diffKey: 'easy',
+    errorName: 'TimeoutError',
+    error: 'The operation was aborted due to timeout',
+    timeoutMs: GEMINI_TIMEOUT_MS,
+  });
 });
 
 test('handler：Gemini 網路錯誤時回 502 而非未處理例外', async () => {
@@ -883,7 +910,13 @@ test('handler：累積滿 QUESTION_CACHE_SETS 組後，同難度不再呼叫 Gem
     assert.equal(hit.body.questions.length, 3);
     const entry = JSON.parse(logs.find((m) => m.includes('題目快取命中')));
     assert.equal(entry.level, 'info');
-    assert.equal(entry.ctx.diffKey, 'easy');
+    assert.ok(entry.ts);
+    assert.equal(entry.msg, '題目快取命中');
+    assert.deepEqual(entry.ctx, {
+      diffKey: 'easy',
+      cacheKey: `${taipeiDateKey()}:easy`,
+      sets: QUESTION_CACHE_SETS,
+    });
     // 其他難度各自累積，不共用快取
     const other = await callHandler('hard');
     assert.equal(other.headers['x-cache'], 'MISS');
