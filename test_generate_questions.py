@@ -216,6 +216,41 @@ class TestDescribeQuestionDefect(unittest.TestCase):
         self.assertEqual(sorted(re.findall(r"'([^']+)'", js_types)), sorted(ALLOWED_TYPES))
 
 
+class TestSharedConstantsWithJs(unittest.TestCase):
+    """週題庫腳本與前端、proxy 共用的常數必須一致（讀 JS 原始碼比對）。
+
+    任一邊改值、另一邊沒跟著改，這裡就會失敗。
+    """
+
+    @staticmethod
+    def _read(path):
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    def _js_list(self, src, pattern):
+        m = re.search(pattern, src)
+        self.assertIsNotNone(m, f"找不到 {pattern}")
+        return re.findall(r"'([^']+)'", m.group(1))
+
+    def test_difficulties_match_frontend(self):
+        js = self._js_list(self._read("js/logic.js"), r"export const DIFFICULTIES = \[([^\]]*)\]")
+        self.assertEqual(js, DIFFICULTIES)
+
+    def test_difficulties_match_proxy(self):
+        js = self._js_list(self._read("api/questions.js"), r"const DIFFICULTIES = new Set\(\[([^\]]*)\]\)")
+        self.assertEqual(sorted(js), sorted(DIFFICULTIES))
+
+    def test_min_per_difficulty_matches_frontend(self):
+        m = re.search(r"export const MIN_PER_DIFFICULTY = (\d+);", self._read("js/logic.js"))
+        self.assertIsNotNone(m)
+        self.assertEqual(int(m.group(1)), MIN_PER_DIFFICULTY)
+
+    def test_model_name_matches_proxy(self):
+        m = re.search(r"const MODEL_NAME = '([^']+)';", self._read("api/questions.js"))
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(1), MODEL_NAME)
+
+
 class TestSharedValidatorCases(unittest.TestCase):
     """JS／Python 共用驗證案例（tests/fixtures/validator-cases.json）。
 
