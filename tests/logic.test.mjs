@@ -8,8 +8,6 @@ import {
   parseSteps,
   applyDailyResult,
   checkArithmeticAnswer,
-  computeScore,
-  countCorrect,
   effectiveStreak,
   evaluateArithmetic,
   formatDateKey,
@@ -152,19 +150,7 @@ test('shuffleOptions 打亂選項順序：正確答案不會永遠在第一個',
 });
 
 // ── 計分 ─────────────────────────────────────────────────────────────────
-test('computeScore：每題 10 分，全對加 5 分', () => {
-  assert.equal(computeScore(0), 0);
-  assert.equal(computeScore(1), 10);
-  assert.equal(computeScore(2), 20);
-  assert.equal(computeScore(3), 35);
-});
-
-test('countCorrect 比對答案', () => {
-  const qs = [makeQuestion('a？'), makeQuestion('b？'), makeQuestion('c？')];
-  assert.equal(countCorrect(['2', '3', '2'], qs), 2);
-  assert.equal(countCorrect([], qs), 0);
-});
-
+// computeScore、countCorrect 由 tests/day.test.mjs 的 summarizeDay／finishDay 測試涵蓋（0／10／20／35 分）。
 test('shareMsg 對應各種成績', () => {
   for (const c of [0, 1, 2, 3]) assert.equal(typeof shareMsg(c), 'string');
   assert.notEqual(shareMsg(3), shareMsg(0));
