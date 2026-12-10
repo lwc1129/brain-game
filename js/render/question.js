@@ -1,5 +1,5 @@
 import { escapeHtml, qSourceTagClass, qSourceLabel, sourceBannerHtml } from './helpers.js';
-import { getDiff } from '../logic.js';
+import { getDiff, POINTS_PER_CORRECT, QUESTIONS_PER_DAY } from '../logic.js';
 
 function questionCardHtml(q, i, diff, aiGenerated, answered, ans) {
   const ok = answered && ans === q.a;
@@ -17,12 +17,12 @@ function questionCardHtml(q, i, diff, aiGenerated, answered, ans) {
     })
     .join('');
   const res = answered
-    ? `<div class="q-result show ${ok ? 'ok' : 'fail'}" role="status">${ok ? '✓ 答對了！+10分' : '✗ 正確答案是「' + safeA + '」'}</div>`
+    ? `<div class="q-result show ${ok ? 'ok' : 'fail'}" role="status">${ok ? `✓ 答對了！+${POINTS_PER_CORRECT}分` : '✗ 正確答案是「' + safeA + '」'}</div>`
     : '';
   const tag = qSourceTagClass(aiGenerated);
   const label = qSourceLabel(aiGenerated);
   return `<section class="question-card ${answered ? 'done' : ''}" aria-labelledby="qt${i}">
-    <div class="q-header"><div class="q-num" id="qn${i}">第 ${i + 1} 題 / 3</div><div class="${tag}">${label}｜${diff.label}</div></div>
+    <div class="q-header"><div class="q-num" id="qn${i}">第 ${i + 1} 題 / ${QUESTIONS_PER_DAY}</div><div class="${tag}">${label}｜${diff.label}</div></div>
     <div class="q-text" id="qt${i}">${safeQ}</div>
     <div class="q-options" role="group" aria-labelledby="qn${i}">${opts}</div>${res}</section>`;
 }

@@ -2,6 +2,7 @@
 import { APP_NAMESPACE } from './config.js';
 import { logError } from './logger.js';
 import { emptyDay, normalizeDay } from './day.js';
+import { QUESTIONS_PER_DAY } from './logic.js';
 
 function read(key) {
   try {
@@ -131,7 +132,7 @@ function aiCacheKey(today, diffKey) {
 
 export function readAiCache(today, diffKey) {
   const p = readJson(aiCacheKey(today, diffKey));
-  return Array.isArray(p) && p.length === 3 ? p : null;
+  return Array.isArray(p) && p.length === QUESTIONS_PER_DAY ? p : null;
 }
 
 // 出題來源只記在今日進度的 aiGenerated（見 js/day.js），快取不再另存旗標（Issue #87）。

@@ -1,5 +1,12 @@
 import { statRowHtml, historyRowsHtml } from './helpers.js';
-import { MAX_STEPS, parseSteps } from '../logic.js';
+import {
+  DIFF_STEP_THRESHOLDS,
+  MAX_STEPS,
+  parseSteps,
+  PERFECT_BONUS,
+  POINTS_PER_CORRECT,
+  STREAK_STEP_GOAL,
+} from '../logic.js';
 
 export const PREFETCH_DEBOUNCE_MS = 400;
 
@@ -18,8 +25,12 @@ function stepSectionHtml() {
     </section>`;
 }
 
+// 規則說明：門檻與分數都從規則常數組出，改規則時文字跟著變。
 function footnoteHtml() {
-  return `<div class="fnote">&lt;2000步 困難｜2000-4000 中等｜4000-6000 簡單｜&gt;6000 超簡單<br>每答對一題 +10 分，全對額外 +5 分<br>步數達3000以上計入連續達標天數</div>`;
+  const { hardBelow, mediumMax, easyMax } = DIFF_STEP_THRESHOLDS;
+  const tiers = `&lt;${hardBelow}步 困難｜${hardBelow}-${mediumMax} 中等｜${mediumMax}-${easyMax} 簡單｜&gt;${easyMax} 超簡單`;
+  const scoring = `每答對一題 +${POINTS_PER_CORRECT} 分，全對額外 +${PERFECT_BONUS} 分`;
+  return `<div class="fnote">${tiers}<br>${scoring}<br>步數達${STREAK_STEP_GOAL}以上計入連續達標天數</div>`;
 }
 
 export function buildStepHtml(hist) {
