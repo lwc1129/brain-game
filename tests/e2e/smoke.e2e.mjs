@@ -190,11 +190,20 @@ test('e2e [xl-font]：特大字體下無水平捲動', async () => {
 
 test('e2e [site-files]：index.html 引用的本機檔案（含 og:image）都在部署內容中', () => {
   const html = readFileSync(join(siteDir, 'index.html'), 'utf8');
+  // 正式網域取自 canonical，換網域時測試跟著走，不會默默漏掉以網域開頭的引用
+  const site = html.match(/<link rel="canonical" href="(https:\/\/[^"]+\/)">/)?.[1];
+  assert.ok(site, 'index.html 缺少 canonical 網址');
+  const prefix = `(?:\\./|${site.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')})`;
   const refs = new Set();
-  for (const m of html.matchAll(/(?:src|href|content)="(?:\.\/|https:\/\/lwc1129\.github\.io\/brain-game\/)([^"#?]+)"/g)) {
+  for (const m of html.matchAll(new RegExp(`(?:src|href|content)="${prefix}([^"#?]+)"`, 'g'))) {
     refs.add(m[1]);
   }
   assert.ok(refs.size >= 4, `只找到 ${refs.size} 個引用`);
+  for (const meta of ['og:image', 'twitter:image']) {
+    const url = html.match(new RegExp(`(?:property|name)="${meta}" content="([^"]+)"`))?.[1];
+    assert.ok(url?.startsWith(site), `${meta} 不在正式網域：${url}`);
+    assert.ok(refs.has(url.slice(site.length)), `${meta} 沒有被納入檢查`);
+  }
   for (const ref of refs) assert.ok(existsSync(join(siteDir, ref)), `部署內容缺少 ${ref}`);
 });
 
