@@ -37,6 +37,18 @@ test('normalizeDay：補齊缺少的欄位，保留未知欄位', () => {
   assert.deepEqual(normalizeDay(saved), { ...emptyDay(), ...saved });
 });
 
+test('normalizeDay：亂序作答存檔再讀回，跳過的題目仍是未作答', () => {
+  // 先答第 3 題：陣列有空位，JSON.stringify 會把空位存成 null
+  const d = answerQuestion(started(), 2, 'E');
+  const reloaded = normalizeDay(JSON.parse(JSON.stringify(d)));
+  const s = summarizeDay(reloaded);
+  assert.equal(s.answeredCount, 1);
+  assert.equal(s.allAnswered, false);
+  assert.deepEqual(s.marks, [false, false, true]);
+  // 跳過的題目仍可作答
+  assert.equal(answerQuestion(reloaded, 0, 'A').answers[0], 'A');
+});
+
 for (const [name, raw] of [
   ['null', null],
   ['陣列', []],

@@ -5,7 +5,7 @@
 // 一天的形狀與不變條件：
 //   steps        整數或 null（null 代表還沒開始）
 //   questions    題目陣列或 null；有值時長度恰為 QUESTIONS_PER_DAY
-//   answers      字串陣列（可有空位）；已作答的題號不可再改
+//   answers      字串陣列（可有空位，未作答為 undefined）；已作答的題號不可再改
 //   completed    布林；為真時每一題都已作答
 //   aiGenerated  布林；今天的題目是否由 AI 出題
 import {
@@ -29,7 +29,10 @@ export function normalizeDay(raw) {
     raw.questions == null || (Array.isArray(raw.questions) && raw.questions.length === QUESTIONS_PER_DAY);
   const answersOk = raw.answers === undefined || Array.isArray(raw.answers);
   if (!questionsOk || !answersOk) return null;
-  return { ...emptyDay(), ...raw };
+  const day = { ...emptyDay(), ...raw };
+  // 亂序作答時陣列有空位，存檔時 JSON 會把空位變成 null；讀回時還原成未作答
+  if (raw.answers) day.answers = raw.answers.map((a) => (a === null ? undefined : a));
+  return day;
 }
 
 // 放入步數與題目、清空作答。不洗牌：選項順序由呼叫端決定。

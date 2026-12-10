@@ -210,3 +210,43 @@ test('e2e [day-flow]：題庫出題的一天，即使殘留 AI 旗標，重新�
     await ctx.close();
   }
 });
+
+// 亂序作答：先答第 3 題再重新整理，跳過的第 1、2 題仍是未作答。
+// 舊版存檔時空位變成 null，讀回後被當成已作答（答錯），完成按鈕也會提早出現。
+test('e2e [day-flow]：先答後面的題目再重新整理，跳過的題目仍可作答', async () => {
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', timezoneId: 'Asia/Taipei' });
+  const page = await ctx.newPage();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort());
+  await page.clock.setFixedTime(new Date(`${TODAY}T10:00:00+08:00`));
+  const enabledOpts = (i) => page.locator(`.q-opt[data-i="${i}"]:not([disabled])`).count();
+  try {
+    await page.goto(baseUrl);
+    await page.waitForSelector('#si');
+    await page.fill('#si', '4500');
+    await page.click('#startBtn');
+    await page.waitForSelector('.q-opt');
+
+    const qs = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).questions, TODAY_KEY);
+    await page.locator('.q-opt[data-i="2"]').filter({ hasText: qs[2].a }).first().click();
+
+    await page.reload();
+    await page.waitForSelector('.q-opt');
+    assert.equal(await page.locator('#finishBtn').count(), 0, '未全部作答不應出現完成按鈕');
+    assert.ok((await enabledOpts(0)) > 0, '第 1 題仍可作答');
+    assert.ok((await enabledOpts(1)) > 0, '第 2 題仍可作答');
+    assert.equal(await enabledOpts(2), 0, '第 3 題已作答');
+
+    // 補答第 1、2 題（都答對）後才出現完成按鈕，成績為全對
+    await page.locator('.q-opt[data-i="0"]').filter({ hasText: qs[0].a }).first().click();
+    await page.locator('.q-opt[data-i="1"]').filter({ hasText: qs[1].a }).first().click();
+    await page.click('#finishBtn');
+    await page.waitForSelector('.share-card');
+    const { hist } = await readState(page);
+    assert.equal(hist.log[0].correct, 3);
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    await ctx.close();
+  }
+});
