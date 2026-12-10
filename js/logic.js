@@ -10,6 +10,14 @@ export const MIN_PER_DIFFICULTY = 3;
 // 計入「連續達標」的每日步數門檻。
 export const STREAK_STEP_GOAL = 3000;
 
+// 難度的步數門檻：少於 hardBelow 為困難；不超過 mediumMax 為中等；
+// 不超過 easyMax 為簡單；再多為超簡單。getDiff 與步數頁的說明文字都讀這張表。
+export const DIFF_STEP_THRESHOLDS = { hardBelow: 2000, mediumMax: 4000, easyMax: 6000 };
+
+// 計分：每答對一題的分數，與全對的額外加分。
+export const POINTS_PER_CORRECT = 10;
+export const PERFECT_BONUS = 5;
+
 // 歷史記錄保留筆數上限。
 export const MAX_HISTORY_LOG = 30;
 
@@ -53,9 +61,10 @@ export function formatFullDate(d) {
 }
 
 export function getDiff(steps) {
-  if (steps < 2000) return { key: 'hard', label: '困難 💪', msg: '走得少，來動動腦補一補！' };
-  if (steps <= 4000) return { key: 'medium', label: '中等 😊', msg: '繼續加油，身體和腦子都要動！' };
-  if (steps <= 6000) return { key: 'easy', label: '簡單 👍', msg: '走得不錯！獎勵輕鬆題目～' };
+  const t = DIFF_STEP_THRESHOLDS;
+  if (steps < t.hardBelow) return { key: 'hard', label: '困難 💪', msg: '走得少，來動動腦補一補！' };
+  if (steps <= t.mediumMax) return { key: 'medium', label: '中等 😊', msg: '繼續加油，身體和腦子都要動！' };
+  if (steps <= t.easyMax) return { key: 'easy', label: '簡單 👍', msg: '走得不錯！獎勵輕鬆題目～' };
   return { key: 'super_easy', label: '超簡單 🎉', msg: '太厲害了！今天大步走！' };
 }
 
@@ -110,7 +119,7 @@ export function countCorrect(answers, questions) {
 }
 
 export function computeScore(correct) {
-  return correct * 10 + (correct === QUESTIONS_PER_DAY ? 5 : 0);
+  return correct * POINTS_PER_CORRECT + (correct === QUESTIONS_PER_DAY ? PERFECT_BONUS : 0);
 }
 
 export function shareMsg(c) {
