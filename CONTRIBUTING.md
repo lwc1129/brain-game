@@ -37,7 +37,7 @@
 ## 合併
 
 - 只用 **Squash and merge**：一個 PR 在 `main` 上只留一個 commit，歷史好讀、好退版。
-- 合併後 GitHub 會自動刪掉分支。
+- 合併後在 PR 頁面按「Delete branch」刪掉分支。repo 不開自動刪分支，以免刪到 `dev` 這類長期分支。
 
 ## 緊急修正
 
