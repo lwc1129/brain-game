@@ -237,8 +237,10 @@ class TestSharedConstantsWithJs(unittest.TestCase):
         self.assertEqual(js, DIFFICULTIES)
 
     def test_difficulties_match_proxy(self):
-        js = self._js_list(self._read("api/questions.js"), r"const DIFFICULTIES = new Set\(\[([^\]]*)\]\)")
-        self.assertEqual(sorted(js), sorted(DIFFICULTIES))
+        # proxy 不自己定義清單，直接 import js/logic.js 那份（內容由 test_difficulties_match_frontend 比對）。
+        src = self._read("api/questions.js")
+        self.assertRegex(src, r"import \{[^}]*\bDIFFICULTIES\b[^}]*\} from '\.\./js/logic\.js';")
+        self.assertNotRegex(src, r"\b(?:const|let|var) DIFFICULTIES\b")
 
     def test_min_per_difficulty_matches_frontend(self):
         m = re.search(r"export const MIN_PER_DIFFICULTY = (\d+);", self._read("js/logic.js"))
