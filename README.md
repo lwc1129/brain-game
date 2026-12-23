@@ -26,10 +26,10 @@ tests/
 scripts/build_site.sh       組出 GitHub Pages 要公開的 _site/（只含網站執行期檔案）
 scripts/wait_vercel_deploy.sh  等指定 commit 的 Vercel 部署完成（smoke-prod.yml 使用）
 api/questions.js            Vercel Serverless Function：Gemini API 代理（金鑰保管處）
-generate_questions.py       每週題庫擴充腳本（合併＋去重＋上限）
+generate_questions.py       題庫擴充腳本（合併＋去重＋上限）
 seed_questions.py           一次性種題腳本（把各難度補滿到 300 題，可重現）
 test_generate_questions.py  題庫腳本單元測試
-questions.json              動態題庫（GitHub Actions 每週自動擴充）
+questions.json              動態題庫（可由 GitHub Actions 擴充，見「題庫」一節）
 ```
 
 ## 安全性：Gemini API key 的處理
