@@ -18,7 +18,7 @@ function threeQuestions() {
 
 function makeReq({
   method = 'POST',
-  origin = 'https://lwc1129.github.io',
+  origin = 'https://gameofbrain.nocodedaddy.tw',
   body = { difficulty: 'easy' },
   ip = '203.0.113.1',
 } = {}) {
