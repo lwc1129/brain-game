@@ -10,14 +10,19 @@
 //  - RATE_LIMIT_MAX（選填）：單一來源於視窗內允許的請求數；預設 30
 //  - RATE_LIMIT_WINDOW_MS（選填）：限流視窗長度（毫秒）；預設 60000
 
-// isValidQuestions 與前端 js/logic.js 共用，避免 proxy 與前端驗證邏輯漂移。
+// 難度清單、每日題數、題型白名單與 isValidQuestions 都與前端 js/logic.js 共用，避免 proxy 與前端規則漂移。
 // Vercel serverless 可直接 import 同 repo 的 ES module。
-import { isValidQuestions, describeQuestionsDefect, QUESTION_TYPES, LIVE_QUESTION_TYPES } from '../js/logic.js';
+import {
+  DIFFICULTIES,
+  QUESTIONS_PER_DAY,
+  isValidQuestions,
+  describeQuestionsDefect,
+  QUESTION_TYPES,
+  LIVE_QUESTION_TYPES,
+} from '../js/logic.js';
 
 export { isValidQuestions, QUESTION_TYPES, LIVE_QUESTION_TYPES };
 
-const DIFFICULTIES = new Set(['hard', 'medium', 'easy', 'super_easy']);
-const QUESTIONS_PER_DAY = 3;
 const MODEL_NAME = 'gemini-3.5-flash-lite';
 // 輸出 token 上限。gemini-3.5-flash-lite 預設會先「思考」，思考 token 也計入此上限，
 // 512 時常把 3 題中文 JSON 截斷成解析失敗；因此把思考降到最低（thinkingLevel: 'MINIMAL'，
@@ -344,21 +349,14 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   if (!isAllowedOrigin) {
-    console.warn(
-      JSON.stringify({
-        level: 'warn',
-        ts: new Date().toISOString(),
-        msg: 'origin not allowed',
-        ctx: { origin },
-      })
-    );
+    logJson('warn', 'origin not allowed', { origin });
     return res.status(403).json({ error: 'origin not allowed' });
   }
   if (req.method === 'OPTIONS') return res.status(204).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'method not allowed' });
 
   const difficulty = req.body?.difficulty;
-  if (!DIFFICULTIES.has(difficulty)) return res.status(400).json({ error: 'invalid difficulty' });
+  if (!DIFFICULTIES.includes(difficulty)) return res.status(400).json({ error: 'invalid difficulty' });
 
   // 限流：在呼叫 Gemini 之前先擋，保護 API 配額不被任意來源洗版。
   const { max, windowMs } = rateLimitConfig();
@@ -369,14 +367,7 @@ export default async function handler(req, res) {
   res.setHeader('X-RateLimit-Remaining', String(rl.remaining));
   if (!rl.allowed) {
     res.setHeader('Retry-After', String(Math.ceil(rl.retryAfterMs / 1000)));
-    console.warn(
-      JSON.stringify({
-        level: 'warn',
-        ts: new Date().toISOString(),
-        msg: 'rate limit exceeded',
-        ctx: { clientKey: getClientKey(req), remaining: 0 },
-      })
-    );
+    logJson('warn', 'rate limit exceeded', { clientKey: getClientKey(req), remaining: 0 });
     return res.status(429).json({ error: 'rate limit exceeded' });
   }
 
@@ -386,14 +377,11 @@ export default async function handler(req, res) {
   const cacheKey = `${today}:${difficulty}`;
   const cached = pickCachedSet(_questionCache, cacheKey, QUESTION_CACHE_SETS);
   if (cached) {
-    console.log(
-      JSON.stringify({
-        level: 'info',
-        ts: new Date().toISOString(),
-        msg: '題目快取命中',
-        ctx: { diffKey: difficulty, cacheKey, sets: _questionCache.get(cacheKey).length },
-      })
-    );
+    logJson('info', '題目快取命中', {
+      diffKey: difficulty,
+      cacheKey,
+      sets: _questionCache.get(cacheKey).length,
+    });
     res.setHeader('X-Cache', 'HIT');
     return res.status(200).json({ questions: cached });
   }
@@ -404,19 +392,12 @@ export default async function handler(req, res) {
   try {
     questions = await callGemini(difficulty, process.env.GEMINI_API_KEY);
   } catch (e) {
-    console.error(
-      JSON.stringify({
-        level: 'error',
-        ts: new Date().toISOString(),
-        msg: 'Gemini 呼叫例外',
-        ctx: {
-          diffKey: difficulty,
-          errorName: e?.name ?? 'Error',
-          error: e?.message ?? String(e),
-          timeoutMs: GEMINI_TIMEOUT_MS,
-        },
-      })
-    );
+    logJson('error', 'Gemini 呼叫例外', {
+      diffKey: difficulty,
+      errorName: e?.name ?? 'Error',
+      error: e?.message ?? String(e),
+      timeoutMs: GEMINI_TIMEOUT_MS,
+    });
     return res.status(502).json({ error: 'generation failed' });
   }
   if (!questions) return res.status(502).json({ error: 'generation failed' });

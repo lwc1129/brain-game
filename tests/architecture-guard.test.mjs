@@ -21,8 +21,8 @@ const ALLOWED = {
   appSaveTodayDataCalls: 1,
   // js/app.js 直接取得步數輸入框 #si 與開始按鈕 #startBtn 的次數；Issue #84 已調降到 0（鎖住）。
   appStepDomAccess: 0,
-  // api/questions.js 在 logJson 以外直接呼叫 console.log/warn/error 的次數；Issue #82 調降到 0。
-  apiDirectConsoleCalls: 4,
+  // api/questions.js 在 logJson 以外直接呼叫 console.log/warn/error 的次數；Issue #82 已調降到 0（鎖住）。
+  apiDirectConsoleCalls: 0,
 };
 
 // 純函式層：不碰 DOM、localStorage、網路，只能互相 import。
