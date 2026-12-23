@@ -24,6 +24,7 @@ tests/
   integration/              整合測試（遊戲流程 profile + proxy 序列）
   e2e/                      瀏覽器端到端 smoke test（Playwright）
 scripts/build_site.sh       組出 GitHub Pages 要公開的 _site/（只含網站執行期檔案）
+scripts/wait_vercel_deploy.sh  等指定 commit 的 Vercel 部署完成（smoke-prod.yml 使用）
 api/questions.js            Vercel Serverless Function：Gemini API 代理（金鑰保管處）
 generate_questions.py       每週題庫擴充腳本（合併＋去重＋上限）
 seed_questions.py           一次性種題腳本（把各難度補滿到 300 題，可重現）
@@ -113,6 +114,8 @@ CI（`.github/workflows/test.yml`）會在 PR 時跑上述三組測試，
   只上傳 `scripts/build_site.sh` 組出的 `_site/`，測試、eval、Python 腳本與 `api/` 不公開。
 - 部署成功後，`.github/workflows/smoke-prod.yml` 會實際打正式站（Pages 首頁與 AI proxy 出題），
   失敗時通知 Slack。同一個檢查每天台灣時間 09:05 也會跑一次，也可以手動執行。
+  部署後那一次會先等同一個 commit 的 Vercel 部署成功才測 API；Vercel 部署失敗或等待逾時，smoke 就失敗。
+  每日與手動執行不等待，只確認線上那一版能出題。
   注意：Vercel 的 API 部署不受這個測試閘門控制，合併後仍會自動上線。
 - `.github/workflows/update_questions.yml` 可手動執行來擴充題庫
   （原本的每週排程暫停中，見上方「題庫」一節）。

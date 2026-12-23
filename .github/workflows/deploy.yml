@@ -23,6 +23,8 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  # smoke 要讀 Vercel 寫在 commit 上的部署狀態。
+  statuses: read
 
 concurrency:
   group: pages
@@ -99,6 +101,8 @@ jobs:
     with:
       # 失敗通知由下方 notify-failure 統一送出，避免同一次失敗通知兩次。
       skip_notify: true
+      # 先等這個 commit 的 Vercel 部署完成再測 API，避免測到舊版。
+      wait_for_vercel_sha: ${{ inputs.ref || github.sha }}
 
   # Failure-only Slack 通知。成功路徑不執行。
   # notification 本身失敗不會掩蓋原始錯誤（見 notify-slack-failure.yml）。

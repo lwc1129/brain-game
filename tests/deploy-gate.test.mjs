@@ -48,6 +48,19 @@ describe('deploy.yml 部署閘門', () => {
     assert.match(block, /uses: \.\/\.github\/workflows\/smoke-prod\.yml/);
     assert.match(block, /skip_notify: true/);
   });
+
+  test('deploy：把實際部署的 commit 傳給 smoke，讓它等 Vercel 部署完成', () => {
+    assert.match(jobBlock(yml, 'smoke'), /wait_for_vercel_sha: \$\{\{ inputs\.ref \|\| github\.sha \}\}/);
+  });
+
+  // 被呼叫的 workflow 不能取得比呼叫方更多的權限，呼叫鏈上每一層都要給。
+  test('deploy：呼叫鏈上的 workflow 都有 statuses: read', () => {
+    for (const name of ['smoke-prod.yml', 'deploy.yml', 'update_questions.yml']) {
+      const src = readWorkflow(name);
+      const permissions = src.slice(src.indexOf('\npermissions:'), src.indexOf('\njobs:'));
+      assert.match(permissions, /^  statuses: read$/m, name);
+    }
+  });
 });
 
 describe('test.yml 觸發條件', () => {
@@ -101,6 +114,18 @@ describe('smoke-prod.yml', () => {
     assert.match(yml, /-H "Origin: \$\{SMOKE_ORIGIN\}"/);
     assert.match(yml, /"\$code" = "200"/);
     assert.match(yml, /\.questions \| length == \$n/);
+  });
+
+  test('smoke-prod：先等 Vercel 部署再測 API，且只在呼叫方有傳 SHA 時等待', () => {
+    const block = jobBlock(yml, 'smoke');
+    const wait = block.indexOf('run: ./scripts/wait_vercel_deploy.sh');
+    assert.notEqual(wait, -1);
+    assert.ok(wait < block.indexOf('-X POST "${AI_PROXY_URL}"'));
+    assert.match(
+      block,
+      /- name: 等待 Vercel 部署這個 commit\n\s+if: \$\{\{ inputs\.wait_for_vercel_sha && vars\.AI_PROXY_URL \}\}/
+    );
+    assert.match(yml, /wait_for_vercel_sha:[\s\S]*?type: string[\s\S]*?default: ''/);
   });
 
   test('smoke-prod：有限次重試與 curl 逾時，全部失敗才 exit 1', () => {

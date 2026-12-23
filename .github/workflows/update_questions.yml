@@ -13,11 +13,13 @@ on:
   workflow_dispatch:
 
 # contents:write 僅用於 generate 成功且 validation 通過後的 commit。
-# pages / id-token 授權給後續 workflow_call 部署 job（不使用 PAT）。
+# pages / id-token / statuses 授權給後續 workflow_call 部署 job（不使用 PAT）；
+# 被呼叫的 workflow 不能取得比呼叫方更多的權限，少給會讓整個 workflow 無法啟動。
 permissions:
   contents: write
   pages: write
   id-token: write
+  statuses: read
 
 # 生產題庫驗證用公開 URL（與 repo Pages 設定一致）
 # PRODUCTION_QUESTIONS_URL = https://gameofbrain.nocodedaddy.tw/questions.json

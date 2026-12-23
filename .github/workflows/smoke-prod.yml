@@ -7,7 +7,9 @@
 # - 手動（workflow_dispatch）
 #
 # 成本：每次最多 SMOKE_MAX_ATTEMPTS 次 proxy 請求；成功即停，熱實例上多半命中題目快取。
-# 限制：Vercel 部署可能比 Pages 慢，部署後那一次有機會打到舊版 API，由每日排程補上。
+# Vercel 部署可能比 Pages 慢：部署後那一次會先等該 commit 的 Vercel 部署成功才測 API，
+# 失敗或逾時就讓本次 smoke 失敗（見 scripts/wait_vercel_deploy.sh）。
+# 限制：排程與手動觸發不等待，只確認線上那一版能出題，不檢查它是不是 main 的最新版。
 # 不檢查題目內容品質，只確認回 200 且題數正確。
 
 name: Production smoke
@@ -20,6 +22,11 @@ on:
         type: boolean
         required: false
         default: false
+      wait_for_vercel_sha:
+        description: 測 API 前要先等 Vercel 部署完成的 commit SHA；空白則不等待
+        type: string
+        required: false
+        default: ''
   workflow_dispatch:
   schedule:
     # 台北 09:05 = UTC 01:05（避開 09:00 前）
@@ -27,11 +34,14 @@ on:
 
 permissions:
   contents: read
+  # 讀 Vercel 寫在 commit 上的部署狀態。
+  statuses: read
 
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # 需要等 Vercel 時，等待上限約 10 分鐘（VERCEL_WAIT_*），另留時間給後面的檢查。
+    timeout-minutes: ${{ inputs.wait_for_vercel_sha && 20 || 5 }}
     env:
       PAGES_URL: https://gameofbrain.nocodedaddy.tw/
       # 必須在 proxy 的 ALLOWED_ORIGINS 內（預設值已包含此來源）。
@@ -48,6 +58,22 @@ jobs:
             curl -fsS -m "${SMOKE_CURL_MAX_TIME_SECONDS}" -o /dev/null "${PAGES_URL}${path}"
             echo "OK ${PAGES_URL}${path}"
           done
+
+      # AI_PROXY_URL 未設定時下一步會略過 proxy 檢查，不需要等。
+      - name: 取得等待腳本
+        if: ${{ inputs.wait_for_vercel_sha && vars.AI_PROXY_URL }}
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: 等待 Vercel 部署這個 commit
+        if: ${{ inputs.wait_for_vercel_sha && vars.AI_PROXY_URL }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_SHA: ${{ inputs.wait_for_vercel_sha }}
+          VERCEL_WAIT_MAX_ATTEMPTS: '40'
+          VERCEL_WAIT_SLEEP_SECONDS: '15'
+        run: ./scripts/wait_vercel_deploy.sh
 
       - name: AI proxy 真實出題
         env:
