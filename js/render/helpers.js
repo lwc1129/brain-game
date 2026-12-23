@@ -45,5 +45,5 @@ export function sourceBannerHtml(aiGenerated) {
   if (aiGenerated) {
     return `<div class="source-banner source-banner-ai"><div class="source-banner-title">✨ 今日由 AI 出題</div><div class="source-banner-sub">由 Gemini 即時生成，每天都不一樣</div></div>`;
   }
-  return `<div class="source-banner source-banner-bank"><div class="source-banner-title">📚 今日由題庫出題</div><div class="source-banner-sub">每週自動更新，近期出過的題目不重複</div></div>`;
+  return `<div class="source-banner source-banner-bank"><div class="source-banner-title">📚 今日由題庫出題</div><div class="source-banner-sub">近期出過的題目不重複</div></div>`;
 }
