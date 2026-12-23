@@ -43,7 +43,7 @@ function threeQuestions() {
 
 function makeReq({
   method = 'POST',
-  origin = 'https://lwc1129.github.io',
+  origin = 'https://gameofbrain.nocodedaddy.tw',
   body = { difficulty: 'easy' },
   ip = '203.0.113.1',
 } = {}) {
@@ -127,19 +127,22 @@ test('handler：difficulty 不合法回 400', async () => {
   assert.equal(res.statusCode, 400);
 });
 
-test('handler：CORS 允許清單命中時回傳該來源', async () => {
-  const req = makeReq({ method: 'OPTIONS', origin: 'https://lwc1129.github.io', ip: freshIp() });
-  const res = makeRes();
-  await handler(req, res);
-  assert.equal(res.headers['access-control-allow-origin'], 'https://lwc1129.github.io');
-});
-
-test('handler：自訂網域 gameofbrain.nocodedaddy.tw 在預設白名單內', async () => {
+test('handler：正式網域 gameofbrain.nocodedaddy.tw 在預設白名單內，並回傳該來源', async () => {
   const req = makeReq({ method: 'OPTIONS', origin: 'https://gameofbrain.nocodedaddy.tw', ip: freshIp() });
   const res = makeRes();
   await handler(req, res);
-  assert.notEqual(res.statusCode, 403);
+  assert.equal(res.statusCode, 204);
   assert.equal(res.headers['access-control-allow-origin'], 'https://gameofbrain.nocodedaddy.tw');
+});
+
+test('handler：已移除的舊來源 lwc1129.github.io 回 403 且不設 CORS header', async () => {
+  for (const method of ['OPTIONS', 'POST']) {
+    const req = makeReq({ method, origin: 'https://lwc1129.github.io', ip: freshIp() });
+    const res = makeRes();
+    await handler(req, res);
+    assert.equal(res.statusCode, 403, method);
+    assert.equal(res.headers['access-control-allow-origin'], undefined, method);
+  }
 });
 
 test('handler：自訂網域的近似來源一律拒絕（必須完整相等）', async () => {
