@@ -7,9 +7,10 @@
 
 執行：python seed_questions.py
 - 既有 questions.json 的題目全數保留（排最前），新題補到目標數為止。
-- 以題目文字（去空白）去重，與 generate_questions.py 的合併規則一致。
-- 寫檔前以 generate_questions.validate_questions 驗證，並額外檢查
-  每題恰好 4 個不重複選項（對齊前端 js/logic.js 的 isValidQuestion）。
+- 以 generate_questions.normalize_question_text 正規化題文後去重，但只在同一難度內；
+  跨難度重複由 generate_questions.merge_question_banks 或 rebalance_questions.py 處理。
+- 寫檔前以 generate_questions.validate_questions 驗證整份題庫
+  （含每題恰好 4 個不重複選項）。
 """
 
 import json
