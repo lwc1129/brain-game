@@ -205,6 +205,10 @@ class TestDescribeQuestionDefect(unittest.TestCase):
         q = {"type": "計算", "q": "?", "a": "A", "opts": ["A", "B", "C", "  "]}
         self.assertIn("空白選項", describe_question_defect(q))
 
+    def test_lone_surrogate_does_not_raise(self):
+        # JSON 允許落單的 surrogate；長度計算不可因此丟例外，中斷整批題目。
+        self.assertIsNone(describe_question_defect({**_make_question(), "q": "下列何者正確\ud83d？"}))
+
     def test_limits_match_frontend(self):
         import re
         with open("js/logic.js", encoding="utf-8") as f:
