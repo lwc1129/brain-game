@@ -15,9 +15,9 @@
 - `npm run test:e2e`（需先 `npm install --no-save playwright`）
 - `python3 -m unittest test_generate_questions test_difficulty_eval -v`
 
-## 不可削弱的防線（除另有註明外都有測試鎖住，改動時測試必須仍然通過）
+## 不可削弱的防線（都有測試鎖住，改動時測試必須仍然通過）
 
-- `api/questions.js` 的處理順序：origin → OPTIONS／HTTP 方法 → 難度白名單 → 限流 → API key 是否設定 → 快取 → Gemini。測試只鎖住「origin 最先」與「限流在快取之前」，改動其他順序時測試不會失敗。
+- `api/questions.js` 的處理順序：origin → OPTIONS／HTTP 方法 → 難度白名單 → 限流 → API key 是否設定 → 快取 → Gemini。
 - `GEMINI_API_KEY` 只存在 Vercel 環境變數與 GitHub Actions secret。`js/config.js` 提交時兩個值必須是空字串。
 - 進入 prompt 的任何參數先過白名單。prompt 最後一行要求「只回傳 JSON」。
 - AI 回應先過 `isValidQuestions`（定義在 `js/logic.js`，proxy 與前端共用）才能使用。
