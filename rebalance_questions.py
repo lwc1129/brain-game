@@ -7,7 +7,7 @@
 2. 每難度套用 TYPE_CAP：單一題型超過上限時，保留最舊（最前面）的題目。
 3. 以 seed_questions 的補題產生器把每難度補回 MAX_PER_DIFFICULTY 題，
    數量最少的題型優先補，且不使任何題型超過 TYPE_CAP。
-4. 全部題目通過 check_question_shape 與 validate_questions 後才寫檔。
+4. 整份題庫通過 validate_questions 後才寫檔。
 
 執行：python rebalance_questions.py
 """
@@ -23,6 +23,7 @@ from generate_questions import (
     OUTPUT_PATH,
     TYPE_CAP,
     load_existing_bank,
+    log_structured,
     normalize_question_text,
     validate_questions,
 )
@@ -126,12 +127,13 @@ def main():
     try:
         result = rebalance(bank, candidates_by_diff)
     except ValueError as exc:
-        print(f"重平衡失敗，不更新 questions.json：{exc}", file=sys.stderr)
+        log_structured(
+            "error",
+            "重平衡失敗，不更新 questions.json",
+            {"errorName": type(exc).__name__, "error": str(exc)},
+        )
         sys.exit(1)
 
-    for diff in DIFFICULTIES:
-        for q in result[diff]:
-            seed_questions.check_question_shape(q)
     validate_questions(result)
 
     with open(OUTPUT_PATH, "w", encoding="utf-8") as f:

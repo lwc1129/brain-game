@@ -10,7 +10,7 @@
 5. 合併後完整題庫仍須通過嚴格整批驗證；通過才寫入 questions.json。
 6. （保留）題庫以去重／上限合併成長，搭配前端近期出題排除降低重複。
 
-QB schema（與 index.html 內現有 QB 物件完全一致）：
+題庫 schema（前端由 js/logic.js 的 isValidQuestionBank 驗證）：
 {
   "hard":       [{"type": str, "q": str, "a": str, "opts": [str, ...]}, ...],
   "medium":     [...],
@@ -27,13 +27,13 @@ import sys
 import unicodedata
 from datetime import datetime, timezone
 
-# QB schema 的四個難度層級，順序與 index.html 一致。
+# 題庫的四個難度層級，順序與 js/logic.js 的 DIFFICULTIES 一致。
 # merge_question_banks 依此順序做跨難度去重：同一題文出現在多個難度時，
 # 保留在「較難」的那一個（排在前面者優先）。
 DIFFICULTIES = ["hard", "medium", "easy", "super_easy"]
 
 # 題庫允許的題型白名單。插入 prompt 前必須先比對此清單（見 build_prompt），
-# 與 api/questions.js 的 QUESTION_TYPES 對齊。
+# 與 js/logic.js 的 QUESTION_TYPES 對齊（即時出題另用較少的 LIVE_QUESTION_TYPES）。
 ALLOWED_TYPES = ["計算", "邏輯", "數列", "推理", "語言", "記憶", "常識"]
 
 # 題目與選項長度上限，與前端 js/logic.js 的 MAX_QUESTION_LEN / MAX_OPTION_LEN 對齊。
@@ -638,8 +638,10 @@ def merge_question_banks(existing, new):
 
 
 # 這裡刻意不設 thinking 與輸出 token 上限，與即時出題路徑（api/questions.js）的差異是有意的。
-def call_gemini(api_key, type_counts=None):
-    """呼叫 Gemini API，回傳文字內容。
+def call_gemini(api_key, prompt):
+    """以指定 prompt 呼叫 Gemini API，回傳文字內容。
+
+    週題庫與難度評估（eval/run_generation.py）共用，評估量到的才是正式設定。
 
     使用官方支援的 google-genai（`google.genai`）SDK。
     依規格使用回傳路徑 response.candidates[0].content.parts[0].text，
@@ -651,7 +653,7 @@ def call_gemini(api_key, type_counts=None):
     client = genai.Client(api_key=api_key)
     response = client.models.generate_content(
         model=MODEL_NAME,
-        contents=build_prompt(type_counts),
+        contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
         ),
@@ -667,17 +669,21 @@ def call_gemini(api_key, type_counts=None):
 def main():
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
-        print("錯誤：未設定環境變數 GEMINI_API_KEY", file=sys.stderr)
+        log_structured("error", "未設定環境變數 GEMINI_API_KEY", {})
         sys.exit(1)
 
     try:
         existing = load_existing_bank(OUTPUT_PATH)
-        raw_text = call_gemini(api_key, compute_type_counts(existing))
+        raw_text = call_gemini(api_key, build_prompt(compute_type_counts(existing)))
         new_data = parse_response_text(raw_text)
         # 逐題部分接受：無效題排除並記錄；低於門檻或 merge 後不合法則失敗，不寫檔。
         merged, accepted_count = process_generated_questions(existing, new_data)
     except Exception as exc:  # noqa: BLE001 - 任何失敗都需明確中止
-        print(f"題庫產生失敗，不更新 questions.json：{exc}", file=sys.stderr)
+        log_structured(
+            "error",
+            "題庫產生失敗，不更新 questions.json",
+            {"errorName": type(exc).__name__, "error": str(exc)},
+        )
         sys.exit(1)
 
     try:
@@ -685,7 +691,11 @@ def main():
             json.dump(merged, f, ensure_ascii=False, indent=2)
             f.write("\n")
     except OSError as exc:
-        print(f"寫入 questions.json 失敗：{exc}", file=sys.stderr)
+        log_structured(
+            "error",
+            "寫入 questions.json 失敗",
+            {"errorName": type(exc).__name__, "error": str(exc)},
+        )
         sys.exit(1)
 
     total = sum(len(merged[d]) for d in DIFFICULTIES)

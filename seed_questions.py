@@ -20,6 +20,7 @@ from generate_questions import (
     DIFFICULTIES,
     OUTPUT_PATH,
     load_existing_bank,
+    log_structured,
     normalize_question_text,
     validate_questions,
 )
@@ -668,16 +669,6 @@ def gen_extra_hard():
     return out
 
 
-def check_question_shape(q):
-    """對齊前端 isValidQuestion：恰好 4 個不重複字串選項，且含正解。"""
-    assert isinstance(q["type"], str) and q["type"].strip()
-    assert isinstance(q["q"], str) and q["q"].strip()
-    assert isinstance(q["a"], str) and q["a"].strip()
-    assert isinstance(q["opts"], list) and len(q["opts"]) == 4
-    assert len(set(q["opts"])) == 4
-    assert q["a"] in q["opts"]
-
-
 def main():
     existing = load_existing_bank(OUTPUT_PATH)
     new = {
@@ -700,10 +691,12 @@ def main():
             if len(out) >= TARGET_PER_DIFFICULTY:
                 break
         if len(out) < TARGET_PER_DIFFICULTY:
-            print(f"錯誤：難度 {diff} 只湊到 {len(out)} 題（目標 {TARGET_PER_DIFFICULTY}）", file=sys.stderr)
+            log_structured(
+                "error",
+                "候選題不足，不更新 questions.json",
+                {"difficulty": diff, "count": len(out), "target": TARGET_PER_DIFFICULTY},
+            )
             sys.exit(1)
-        for q in out:
-            check_question_shape(q)
         bank[diff] = out
 
     validate_questions(bank)
