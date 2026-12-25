@@ -506,9 +506,15 @@ def count_newly_added(existing, merged):
 
 
 def _check_by_program(q):
-    """能用程式驗算的題目回傳 True / False；不適用回傳 None。"""
-    result = check_arithmetic_answer(q)
-    return check_weekday_answer(q) if result is None else result
+    """能用程式驗算的題目回傳 True / False；不適用回傳 None。
+
+    逐一驗算每個選項：前端以字串完全相同計分，所以「星期日」與「星期天」、
+    「68」與「68元」並列時等於有兩個正確答案，也算不通過。
+    """
+    for check in (check_arithmetic_answer, check_weekday_answer):
+        if check(q) is not None:
+            return [o for o in q["opts"] if check({**q, "a": o})] == [q["a"]]
+    return None
 
 
 def verify_generated_answers(accepted, ask):
@@ -518,7 +524,7 @@ def verify_generated_answers(accepted, ask):
     ask 的例外往外傳，未驗證的題目因此不會寫入題庫。
     """
     pending = [(diff, q, _check_by_program(q)) for diff in DIFFICULTIES for q in accepted[diff]]
-    dropped = [(diff, q, "程式驗算答案錯誤") for diff, q, ok in pending if ok is False]
+    dropped = [(diff, q, "程式驗算不通過") for diff, q, ok in pending if ok is False]
     kept = [(diff, q, ok) for diff, q, ok in pending if ok is not False]
 
     def solve_round(entries, seed):

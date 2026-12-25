@@ -102,10 +102,22 @@ class TestAnswerGate(unittest.TestCase):
         texts, log = self._process(new, ask)
         self.assertIn(right["q"], texts)
         self.assertNotIn(wrong["q"], texts)
-        self.assertEqual(log["ctx"]["reasons"][0]["reason"], "程式驗算答案錯誤")
+        self.assertEqual(log["ctx"]["reasons"][0]["reason"], "程式驗算不通過")
         for prompt in ask.prompts:
             self.assertNotIn(right["q"], prompt)
             self.assertNotIn(wrong["q"], prompt)
+
+    def test_program_check_rejects_equivalent_correct_options(self):
+        # 前端以字串完全相同計分，同義選項並列時選另一個會被誤判為錯。
+        new = self._new()
+        weekday = {"type": "推理", "q": "今天是星期六，明天是星期幾？", "a": "星期日",
+                   "opts": ["星期日", "星期天", "星期一", "星期二"]}
+        arithmetic = {"type": "計算", "q": "60 + 8 = ？", "a": "68", "opts": ["68", "68元", "58", "78"]}
+        single = {"type": "計算", "q": "60 + 9 = ？", "a": "69", "opts": ["69", "68", "58", "78"]}
+        new["medium"] += [weekday, arithmetic, single]
+        texts, _ = self._process(new, _make_solver())
+        self.assertFalse(texts & {weekday["q"], arithmetic["q"]})
+        self.assertIn(single["q"], texts)
 
     def test_prompt_hides_answer_and_shuffles_options(self):
         ask = _make_solver()
