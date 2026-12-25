@@ -25,6 +25,7 @@ from generate_questions import (  # noqa: E402
     DIFFICULTIES,
     MODEL_NAME,
     build_prompt,
+    call_gemini,
     compute_type_counts,
     filter_valid_generated_questions,
     load_existing_bank,
@@ -76,25 +77,6 @@ def is_transient_gemini_error(exc: BaseException) -> bool:
     return status in TRANSIENT_HTTP_STATUSES
 
 
-def call_gemini_once(api_key: str, prompt: str) -> str:
-    """Single SDK call — same path / model / mime type as production call_gemini."""
-    from google import genai
-    from google.genai import types
-
-    client = genai.Client(api_key=api_key)
-    response = client.models.generate_content(
-        model=MODEL_NAME,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-        ),
-    )
-    try:
-        return response.candidates[0].content.parts[0].text
-    except (AttributeError, IndexError, KeyError, TypeError) as exc:
-        raise ValueError(f"無法從 Gemini 回應取得內容：{exc}") from exc
-
-
 def call_gemini_with_prompt(
     api_key: str,
     prompt: str,
@@ -109,7 +91,7 @@ def call_gemini_with_prompt(
     Retries stay inside the same generation run (do not create a new run index).
     Non-transient errors fail immediately without retry.
     """
-    do_call = call_fn or call_gemini_once
+    do_call = call_fn or call_gemini
     attempt = 0
     while True:
         try:

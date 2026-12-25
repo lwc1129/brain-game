@@ -15,9 +15,11 @@ import io
 import json
 import re
 import sys
+import tempfile
 import types as stdlib_types
 import unittest
 from contextlib import contextmanager
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from generate_questions import (
@@ -31,6 +33,7 @@ from generate_questions import (
     check_arithmetic_answer,
     evaluate_arithmetic,
     call_gemini,
+    main,
     MAX_OPTION_LEN,
     MAX_QUESTION_LEN,
     compute_type_counts,
@@ -785,26 +788,15 @@ class TestCallGemini(unittest.TestCase):
                 '{"hard":[]}'
             )
 
-            result = call_gemini("test-api-key")
+            result = call_gemini("test-api-key", "指定的 prompt")
 
             self.assertEqual(result, '{"hard":[]}')
             mock_client_cls.assert_called_once_with(api_key="test-api-key")
             kwargs = mock_client.models.generate_content.call_args.kwargs
             self.assertEqual(kwargs["model"], MODEL_NAME)
             self.assertEqual(MODEL_NAME, "gemini-3.5-flash-lite")
-            self.assertEqual(kwargs["contents"], build_prompt(None))
+            self.assertEqual(kwargs["contents"], "指定的 prompt")
             self.assertEqual(kwargs["config"].response_mime_type, "application/json")
-
-    def test_passes_type_counts_into_prompt(self):
-        with _stub_google_genai() as mock_client_cls:
-            mock_client = mock_client_cls.return_value
-            mock_client.models.generate_content.return_value = self._mock_response("{}")
-            type_counts = {d: {"計算": 1} for d in DIFFICULTIES}
-
-            call_gemini("k", type_counts)
-
-            kwargs = mock_client.models.generate_content.call_args.kwargs
-            self.assertEqual(kwargs["contents"], build_prompt(type_counts))
 
     def test_missing_candidates_raises_value_error(self):
         with _stub_google_genai() as mock_client_cls:
@@ -814,7 +806,7 @@ class TestCallGemini(unittest.TestCase):
             mock_client.models.generate_content.return_value = response
 
             with self.assertRaises(ValueError) as ctx:
-                call_gemini("k")
+                call_gemini("k", "p")
             self.assertIn("無法從 Gemini 回應取得內容", str(ctx.exception))
 
     def test_empty_candidates_raises_value_error(self):
@@ -825,7 +817,7 @@ class TestCallGemini(unittest.TestCase):
             mock_client.models.generate_content.return_value = response
 
             with self.assertRaises(ValueError) as ctx:
-                call_gemini("k")
+                call_gemini("k", "p")
             self.assertIn("無法從 Gemini 回應取得內容", str(ctx.exception))
 
     def test_source_uses_google_genai_not_deprecated_sdk(self):
@@ -835,6 +827,65 @@ class TestCallGemini(unittest.TestCase):
         self.assertIn("genai.Client", source)
         self.assertIn("response_mime_type", source)
         self.assertIn("candidates[0].content.parts[0].text", source)
+
+
+class TestMainCli(unittest.TestCase):
+    """命令列進入點：送出的 prompt，以及失敗時的結構化 log 與「不寫檔」。"""
+
+    def _run(self, *, bank_text=None, api_key="k", call=None):
+        """在暫存目錄執行 main，回傳 (exit code, stderr 的 log 清單, 執行後檔案內容)。"""
+        env = {"GEMINI_API_KEY": api_key} if api_key else {}
+        stderr = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "questions.json"
+            if bank_text is not None:
+                path.write_text(bank_text, encoding="utf-8")
+            code = 0
+            with patch.dict("os.environ", env, clear=True), patch(
+                "generate_questions.OUTPUT_PATH", str(path)
+            ), patch("generate_questions.call_gemini", call or MagicMock()), patch(
+                "sys.stderr", stderr
+            ), patch("sys.stdout", io.StringIO()):
+                try:
+                    main()
+                except SystemExit as exc:
+                    code = exc.code
+            after = path.read_text(encoding="utf-8") if path.exists() else None
+        return code, [json.loads(line) for line in stderr.getvalue().splitlines()], after
+
+    def _assert_error_log(self, log, msg):
+        self.assertEqual(set(log), {"level", "ts", "msg", "ctx"})
+        self.assertEqual(log["level"], "error")
+        self.assertEqual(log["msg"], msg)
+
+    def test_prompt_uses_type_counts_of_existing_bank(self):
+        bank = _make_valid_data()
+        generated = {
+            d: [_make_question(text=f"{d} 新題 {i}？") for i in range(MIN_PER_DIFFICULTY)]
+            for d in DIFFICULTIES
+        }
+        call = MagicMock(return_value=json.dumps(generated, ensure_ascii=False))
+        code, logs, after = self._run(bank_text=json.dumps(bank), call=call)
+        self.assertEqual((code, logs), (0, []))
+        call.assert_called_once_with("k", build_prompt(compute_type_counts(bank)))
+        self.assertIn("hard 新題 0？", after)
+
+    def test_missing_api_key_logs_and_exits(self):
+        call = MagicMock()
+        code, logs, _ = self._run(api_key=None, call=call)
+        self.assertEqual(code, 1)
+        self._assert_error_log(logs[-1], "未設定環境變數 GEMINI_API_KEY")
+        call.assert_not_called()
+
+    def test_generation_failure_logs_and_keeps_bank(self):
+        text = json.dumps(_make_valid_data())
+        code, logs, after = self._run(
+            bank_text=text, call=MagicMock(side_effect=RuntimeError("503"))
+        )
+        self.assertEqual(code, 1)
+        self._assert_error_log(logs[-1], "題庫產生失敗，不更新 questions.json")
+        self.assertEqual(logs[-1]["ctx"], {"errorName": "RuntimeError", "error": "503"})
+        self.assertEqual(after, text)
 
 
 class TestRebalance(unittest.TestCase):

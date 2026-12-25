@@ -8,8 +8,11 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+import generate_questions
 from generate_questions import ALLOWED_TYPES, DIFFICULTIES, build_prompt
+from eval import run_generation
 from eval.blind import build_blind_pack, unblind_ratings, write_blind_artifacts
 from eval.prompts_old import build_old_prompt
 from eval.report import (
@@ -411,6 +414,13 @@ class TestTransientGeminiRetry(unittest.TestCase):
         self.assertEqual(len(sleeps), 2)
         self.assertEqual(sleeps[0], 0.01)
         self.assertEqual(sleeps[1], 0.02)
+
+    def test_default_call_is_production_call_gemini(self):
+        # 評估不得有自己的 SDK 呼叫，否則量到的不是正式設定。
+        with patch("eval.run_generation.call_gemini", return_value="ok") as call:
+            self.assertEqual(call_gemini_with_prompt("fake-key", "prompt"), "ok")
+        call.assert_called_once_with("fake-key", "prompt")
+        self.assertIs(run_generation.call_gemini, generate_questions.call_gemini)
 
     def test_exhausted_retries_clean_fail(self):
         calls = {"n": 0}
