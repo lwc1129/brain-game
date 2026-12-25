@@ -1,4 +1,11 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "main": true,
+      "claude/preview/**": true
+    }
+  },
   "functions": {
     "api/questions.js": {
       "maxDuration": 15
