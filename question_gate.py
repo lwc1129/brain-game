@@ -25,7 +25,7 @@ _WEEKDAY_QUESTION = re.compile(
 _WEEKDAY_ANSWER = re.compile(rf"^{_WEEK_WORD}([一二三四五六日天])$")
 
 
-def _fold(text):
+def fold_text(text):
     """去空白並折疊全半形，供比對使用。"""
     return unicodedata.normalize("NFKC", "".join(str(text).split()))
 
@@ -45,13 +45,13 @@ def _day_offset(expr):
 
 def check_weekday_answer(q):
     """星期推算題回傳答案是否正確（True / False）；不是這類題目回傳 None（不適用）。"""
-    m = _WEEKDAY_QUESTION.match(_fold(q["q"]))
+    m = _WEEKDAY_QUESTION.match(fold_text(q["q"]))
     if not m:
         return None
     known, day, asked = m.groups()
     index = _WEEKDAYS.index(day.replace("天", "日"))
     expected = _WEEKDAYS[(index + _day_offset(asked) - _day_offset(known)) % 7]
-    answer = _WEEKDAY_ANSWER.match(_fold(q["a"]))
+    answer = _WEEKDAY_ANSWER.match(fold_text(q["a"]))
     return bool(answer) and answer.group(1).replace("天", "日") == expected
 
 
@@ -87,7 +87,7 @@ def _describe_mismatch(q, answers):
         return "重解判定無解"
     if len(answers) > 1:
         return "重解判定有多個答案"
-    if answers != {_fold(q["a"])}:
+    if answers != {fold_text(q["a"])}:
         return "重解答案不一致"
     return None
 
@@ -113,5 +113,5 @@ def resolve_questions(questions, ask, seed):
         if item["id"] in solved or not usable:
             solved[item["id"]] = None
         else:
-            solved[item["id"]] = {_fold(a) for a in answers}
+            solved[item["id"]] = {fold_text(a) for a in answers}
     return [_describe_mismatch(q, solved.get(i)) for i, q in enumerate(questions)]

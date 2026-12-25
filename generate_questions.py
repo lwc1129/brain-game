@@ -30,7 +30,7 @@ import sys
 import unicodedata
 from datetime import datetime, timezone
 
-from question_gate import check_weekday_answer, resolve_questions
+from question_gate import check_weekday_answer, fold_text, resolve_questions
 
 # 題庫的四個難度層級，順序與 js/logic.js 的 DIFFICULTIES 一致。
 # merge_question_banks 依此順序做跨難度去重：同一題文出現在多個難度時，
@@ -510,7 +510,10 @@ def _check_by_program(q):
 
     逐一驗算每個選項：前端以字串完全相同計分，所以「星期日」與「星期天」、
     「68」與「68元」並列時等於有兩個正確答案，也算不通過。
+    選項只差在空白或全半形（「A」與「Ａ」）時，任何題目都不通過。
     """
+    if len({fold_text(o) for o in q["opts"]}) < len(q["opts"]):
+        return False
     for check in (check_arithmetic_answer, check_weekday_answer):
         if check(q) is not None:
             return [o for o in q["opts"] if check({**q, "a": o})] == [q["a"]]

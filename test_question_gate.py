@@ -114,9 +114,10 @@ class TestAnswerGate(unittest.TestCase):
                    "opts": ["星期日", "星期天", "星期一", "星期二"]}
         arithmetic = {"type": "計算", "q": "60 + 8 = ？", "a": "68", "opts": ["68", "68元", "58", "78"]}
         single = {"type": "計算", "q": "60 + 9 = ？", "a": "69", "opts": ["69", "68", "58", "78"]}
-        new["medium"] += [weekday, arithmetic, single]
+        width = {"type": "常識", "q": "哪一個是第一個英文字母？", "a": "A", "opts": ["A", "Ａ", "B", "C"]}
+        new["medium"] += [weekday, arithmetic, single, width]
         texts, _ = self._process(new, _make_solver())
-        self.assertFalse(texts & {weekday["q"], arithmetic["q"]})
+        self.assertFalse(texts & {weekday["q"], arithmetic["q"], width["q"]})
         self.assertIn(single["q"], texts)
 
     def test_prompt_hides_answer_and_shuffles_options(self):
