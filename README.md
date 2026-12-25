@@ -7,6 +7,9 @@
 
 ```
 index.html                  頁面骨架（不含樣式與邏輯）
+manifest.webmanifest        PWA 安裝資訊（名稱、圖示）
+sw.js                       Service Worker：離線快取（PRECACHE 需涵蓋所有網站檔案）
+assets/                     圖示與分享預覽圖
 css/styles.css              樣式（rem 單位、響應式斷點、無障礙焦點樣式）
 js/
   config.js                 執行期設定（CI 注入 GA ID 與 AI proxy 網址）
@@ -20,15 +23,22 @@ js/
   app.js                    狀態流程與畫面切換（進入點）
   render/                   各畫面的 HTML 產生與事件繫結（步數、題目、完成頁、載入中）
 tests/
-  *.test.mjs                單元測試（邏輯、proxy、AI、storage、render）
+  *.test.mjs                單元測試（邏輯、當日狀態、proxy、AI、storage、analytics、render），
+                            以及架構守門、部署閘門、Slack 失敗通知、等待 Vercel 部署的測試
   integration/              整合測試（遊戲流程 profile + proxy 序列）
   e2e/                      瀏覽器端到端 smoke test（Playwright）
+  fixtures/                 畫面輸出基準、JS／Python 共用的題目驗證案例
 scripts/build_site.sh       組出 GitHub Pages 要公開的 _site/（只含網站執行期檔案）
 scripts/wait_vercel_deploy.sh  等指定 commit 的 Vercel 部署完成（smoke-prod.yml 使用）
 api/questions.js            Vercel Serverless Function：Gemini API 代理（金鑰保管處）
+vercel.json                 Vercel 設定：API 執行時間上限；非 API 路徑轉到正式網域
 generate_questions.py       題庫擴充腳本（合併＋去重＋上限）
 seed_questions.py           一次性種題腳本（把各難度補滿到 300 題，可重現）
+rebalance_questions.py      一次性重平衡腳本（跨難度去重、題型上限、補題）
+eval/                       題庫 prompt 的難度評估工具（手動執行，不影響正式題庫）
 test_generate_questions.py  題庫腳本單元測試
+test_difficulty_eval.py     難度評估工具與 prompt 規格的單元測試
+docs/architecture-review.md 架構盤點（2026-12，記錄當時狀態）
 questions.json              動態題庫（可由 GitHub Actions 擴充，見「題庫」一節）
 ```
 
@@ -72,10 +82,12 @@ questions.json              動態題庫（可由 GitHub Actions 擴充，見「
 ## 題庫
 
 - `questions.json` 共 1200 題（hard / medium / easy / super_easy 各 300 題），
-  由 `seed_questions.py` 一次性產生（參數化模板＋人工編寫內容，固定種子可重現）。
+  最初由 `seed_questions.py` 產生（參數化模板＋人工編寫內容，固定種子可重現），
+  之後經 `rebalance_questions.py` 重平衡，並由每週排程加入 AI 題（2026-11-08 為最後一次）。
 - 內建 fallback 題庫 120 題（各難度 30 題），questions.json 載入失敗時離線可玩。
 - 題庫可由 GitHub Actions 呼叫 Gemini「擴充」：新題與舊題合併、
-  以題目文字去重、每難度上限 300 題（超過時淘汰最舊）。
+  以正規化後的題目文字（忽略空白、全半形與標點差異）跨難度去重，同一題只留在較難的難度；
+  單一題型達到該難度上限的 35%（105 題）時不再收新題；每難度上限 300 題（超過時淘汰最舊）。
   **每週排程目前暫停**，只能手動執行；原因與恢復條件寫在
   `.github/workflows/update_questions.yml` 開頭（見 Issue #46）。
 - 前端記錄每個難度最近 240 題（約 80 天份量），抽題時優先排除，降低重複感。

@@ -17,12 +17,12 @@
 
 ## 不可削弱的防線（都有測試鎖住，改動時測試必須仍然通過）
 
-- `api/questions.js` 的處理順序：origin → 難度白名單 → 限流 → 快取 → Gemini。
+- `api/questions.js` 的處理順序：origin → OPTIONS／HTTP 方法 → 難度白名單 → 限流 → API key 是否設定 → 快取 → Gemini。
 - `GEMINI_API_KEY` 只存在 Vercel 環境變數與 GitHub Actions secret。`js/config.js` 提交時兩個值必須是空字串。
 - 進入 prompt 的任何參數先過白名單。prompt 最後一行要求「只回傳 JSON」。
 - AI 回應先過 `isValidQuestions`（定義在 `js/logic.js`，proxy 與前端共用）才能使用。
 - AI 來源字串進 DOM 前一律 `escapeHtml()`（`js/render/helpers.js`）。
-- `generate_questions.py` 的單題驗證規則必須與 `js/logic.js` 一致（有一致性測試）。
+- `generate_questions.py` 的單題驗證規則必須與 `js/logic.js` 的題庫規則 `isValidBankQuestion` 一致（有一致性測試）。即時出題的 `isValidQuestions` 刻意更嚴格，不在此限。
 
 ## 寫程式的慣例
 
