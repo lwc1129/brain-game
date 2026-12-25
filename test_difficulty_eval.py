@@ -1,6 +1,6 @@
 """Issue #46 prompt contract regression + eval harness unit tests.
 
-No live Gemini calls. Execution: python -m unittest test_generate_questions test_difficulty_eval -v
+No live Gemini calls. Execution: python -m unittest test_generate_questions test_question_gate test_difficulty_eval -v
 """
 
 from __future__ import annotations

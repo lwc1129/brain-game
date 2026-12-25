@@ -13,7 +13,7 @@
 
 - `npm test`
 - `npm run test:e2e`（需先 `npm install --no-save playwright`）
-- `python3 -m unittest test_generate_questions test_difficulty_eval -v`
+- `python3 -m unittest test_generate_questions test_question_gate test_difficulty_eval -v`
 
 ## 不可削弱的防線（都有測試鎖住，改動時測試必須仍然通過）
 
