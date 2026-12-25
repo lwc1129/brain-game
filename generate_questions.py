@@ -37,6 +37,7 @@ DIFFICULTIES = ["hard", "medium", "easy", "super_easy"]
 ALLOWED_TYPES = ["計算", "邏輯", "數列", "推理", "語言", "記憶", "常識"]
 
 # 題目與選項長度上限，與前端 js/logic.js 的 MAX_QUESTION_LEN / MAX_OPTION_LEN 對齊。
+# 長度一律用 js_length 計算，才會與 JS 的 .length 一致。
 # 前端 isValidQuestionBank 會以同樣規則驗證整份題庫；這裡先逐題濾掉，
 # 避免單一壞題讓整份 questions.json 被前端拒收。
 MAX_QUESTION_LEN = 200
@@ -304,6 +305,14 @@ def refers_to_unseen_content(q):
     return bool(UNSEEN_REF.search(text)) and not INLINE_CONTENT.search(text)
 
 
+def js_length(text):
+    """字串長度，算法與 JS 的 String.length 相同（UTF-16 code unit；emoji 等補充平面字元算 2）。
+
+    surrogatepass：模型輸出可能含落單的 surrogate，不可因此丟例外而讓整批題目失敗。
+    """
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
 def describe_question_defect(q):
     """回傳單題缺陷原因字串；合法則回傳 None。
 
@@ -324,9 +333,9 @@ def describe_question_defect(q):
         return "a 必須是非空字串"
     if q["type"] not in ALLOWED_TYPES:
         return f"type 不在題型白名單：{q['type']}"
-    if len(q["q"]) > MAX_QUESTION_LEN:
+    if js_length(q["q"]) > MAX_QUESTION_LEN:
         return f"q 超過長度上限 {MAX_QUESTION_LEN} 字"
-    if len(q["a"]) > MAX_OPTION_LEN:
+    if js_length(q["a"]) > MAX_OPTION_LEN:
         return f"a 超過長度上限 {MAX_OPTION_LEN} 字"
 
     opts = q["opts"]
@@ -336,7 +345,7 @@ def describe_question_defect(q):
         return "opts 必須全部為字串"
     if not all(o.strip() for o in opts):
         return "opts 不可有空白選項"
-    if any(len(o) > MAX_OPTION_LEN for o in opts):
+    if any(js_length(o) > MAX_OPTION_LEN for o in opts):
         return f"opts 有選項超過長度上限 {MAX_OPTION_LEN} 字"
     if len(set(opts)) != 4:
         return "opts 有重複選項，4 個選項必須互不相同"
