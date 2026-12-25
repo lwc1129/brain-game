@@ -72,7 +72,8 @@ async function call({ method = 'POST', body = { difficulty: 'easy' }, ip = fresh
 }
 
 test('處理順序：HTTP 方法在難度之前（預檢沒有 body 仍回 204，GET 回 405）', async () => {
-  assert.equal((await call({ method: 'OPTIONS', body: undefined })).statusCode, 204);
+  // 用 null 而不是 undefined：undefined 會套用 call() 的預設 body，請求就帶了合法難度。
+  assert.equal((await call({ method: 'OPTIONS', body: null })).statusCode, 204);
   assert.equal((await call({ method: 'GET', body: { difficulty: 'nope' } })).statusCode, 405);
 });
 
