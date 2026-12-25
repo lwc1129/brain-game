@@ -46,21 +46,7 @@ from generate_questions import (
     process_generated_questions,
     validate_questions,
 )
-
-
-# 預設題文刻意不是純算式：「1 + 1 = ?」配答案「A」會被算式驗算判為錯題。
-def _make_question(answer="A", text="下列何者正確？"):
-    return {"type": "計算", "q": text, "a": answer, "opts": ["A", "B", "C", "D"]}
-
-
-def _make_valid_data():
-    data = {}
-    for diff in DIFFICULTIES:
-        data[diff] = [
-            _make_question(text=f"{diff} 範例題 {i}？")
-            for i in range(MIN_PER_DIFFICULTY)
-        ]
-    return data
+from question_fixtures import _make_question, _make_solver, _make_valid_data
 
 
 class TestBuildPrompt(unittest.TestCase):
@@ -598,7 +584,7 @@ class TestPartialAcceptance(unittest.TestCase):
             for diff in DIFFICULTIES
         }
         with self.assertRaises(ValueError) as ctx:
-            process_generated_questions(_make_valid_data(), data)
+            process_generated_questions(_make_valid_data(), data, _make_solver())
         self.assertIn("最低有效題數", str(ctx.exception))
 
     def test_below_min_valid_new_questions_fails(self):
@@ -622,7 +608,7 @@ class TestPartialAcceptance(unittest.TestCase):
             _make_question(text=f"hard 好題 {i}？") for i in range(keep)
         ]
         with self.assertRaises(ValueError) as ctx:
-            process_generated_questions(_make_valid_data(), data)
+            process_generated_questions(_make_valid_data(), data, _make_solver())
         msg = str(ctx.exception)
         self.assertIn("最低有效題數", msg)
         self.assertIn(str(MIN_VALID_NEW_QUESTIONS), msg)
@@ -635,7 +621,7 @@ class TestPartialAcceptance(unittest.TestCase):
         new = {diff: [] for diff in DIFFICULTIES}
         new["hard"] = [_make_question(text=f"hard only {i}？") for i in range(n)]
         with self.assertRaises(ValueError) as ctx:
-            process_generated_questions(existing, new)
+            process_generated_questions(existing, new, _make_solver())
         self.assertIn("題目數不足", str(ctx.exception))
 
     def test_valid_questions_proceed_to_merge(self):
@@ -650,7 +636,7 @@ class TestPartialAcceptance(unittest.TestCase):
                 "opts": ["A", "B", "C", "D"],
             }
         )
-        merged, accepted_count = process_generated_questions(existing, new)
+        merged, accepted_count = process_generated_questions(existing, new, _make_solver())
         self.assertTrue(validate_questions(merged))
         self.assertEqual(accepted_count, MIN_PER_DIFFICULTY * len(DIFFICULTIES))
         for diff in DIFFICULTIES:
@@ -685,7 +671,7 @@ class TestPartialAcceptance(unittest.TestCase):
         stderr = io.StringIO()
         with patch("sys.stderr", stderr):
             with self.assertRaises(ValueError) as ctx:
-                process_generated_questions(_make_valid_data(), data)
+                process_generated_questions(_make_valid_data(), data, _make_solver())
         self.assertIn("最低有效題數", str(ctx.exception))
         error_records = [
             json.loads(line)
@@ -727,7 +713,7 @@ class TestPartialAcceptance(unittest.TestCase):
         stderr = io.StringIO()
         with patch("sys.stderr", stderr):
             with self.assertRaises(ValueError) as ctx:
-                process_generated_questions(existing, duplicates)
+                process_generated_questions(existing, duplicates, _make_solver())
         self.assertIn("最低有效題數", str(ctx.exception))
         self.assertIn("實際 0 題", str(ctx.exception))
         error_records = [
@@ -868,11 +854,47 @@ class TestMainCli(unittest.TestCase):
             d: [_make_question(text=f"{d} 新題 {i}？") for i in range(MIN_PER_DIFFICULTY)]
             for d in DIFFICULTIES
         }
-        call = MagicMock(return_value=json.dumps(generated, ensure_ascii=False))
+        solver = _make_solver()
+        generate_prompt = build_prompt(compute_type_counts(bank))
+
+        def reply(_key, prompt):
+            data = generated if prompt == generate_prompt else solver(prompt)
+            return json.dumps(data, ensure_ascii=False)
+
+        call = MagicMock(side_effect=reply)
         code, logs, after = self._run(bank_text=json.dumps(bank), call=call)
-        self.assertEqual((code, logs), (0, []))
-        call.assert_called_once_with("k", build_prompt(compute_type_counts(bank)))
+        self.assertEqual((code, [x["level"] for x in logs]), (0, ["info"]))
+        self.assertEqual(call.call_args_list[0].args, ("k", generate_prompt))
+        self.assertEqual(call.call_count, 3)
         self.assertIn("hard 新題 0？", after)
+
+    def test_solve_failure_keeps_bank(self):
+        # 重解呼叫失敗、回傳非 JSON 或結構不對，第一輪或抽查都不得寫檔。
+        text = json.dumps(_make_valid_data())
+        generated = json.dumps({
+            d: [_make_question(text=f"{d} 新題 {i}？") for i in range(MIN_PER_DIFFICULTY)]
+            for d in DIFFICULTIES
+        })
+        for failure in (RuntimeError("503"), "不是 JSON", "{}"):
+            for failing_round in (1, 2):
+                with self.subTest(failure=failure, failing_round=failing_round):
+                    solver = _make_solver()
+                    calls = []
+
+                    def reply(_key, prompt):
+                        calls.append(prompt)
+                        if len(calls) == 1:
+                            return generated
+                        if len(calls) - 1 < failing_round:
+                            return json.dumps(solver(prompt))
+                        if isinstance(failure, Exception):
+                            raise failure
+                        return failure
+
+                    code, logs, after = self._run(bank_text=text, call=reply)
+                    self.assertEqual(code, 1)
+                    self._assert_error_log(logs[-1], "題庫產生失敗，不更新 questions.json")
+                    self.assertEqual(after, text)
 
     def test_missing_api_key_logs_and_exits(self):
         call = MagicMock()

@@ -5,10 +5,13 @@
 1. 從環境變數讀取 GEMINI_API_KEY（不 hardcode）。
 2. 呼叫 Gemini API，要求回傳嚴格 JSON 格式的新題目。
 3. 解析並「逐題」驗證新題：排除無效題、保留合法題（partial acceptance）。
-4. 與既有 questions.json 合併後，以實際新增題數對照 MIN_VALID_NEW_QUESTIONS；
+4. 答案把關（question_gate.py）：能用程式算的先驗算，其餘讓模型不看答案重解，
+   丟棄不一致、無解、多個答案的題目；再獨立重解一次當抽查，
+   錯誤率超過 MAX_AUDIT_ERROR_RATE 或呼叫失敗就整批不寫檔。
+5. 與既有 questions.json 合併後，以實際新增題數對照 MIN_VALID_NEW_QUESTIONS；
    低於門檻則失敗且不寫檔（全 duplicate／quota 剔除後不足也算失敗）。
-5. 合併後完整題庫仍須通過嚴格整批驗證；通過才寫入 questions.json。
-6. （保留）題庫以去重／上限合併成長，搭配前端近期出題排除降低重複。
+6. 合併後完整題庫仍須通過嚴格整批驗證；通過才寫入 questions.json。
+7. （保留）題庫以去重／上限合併成長，搭配前端近期出題排除降低重複。
 
 題庫 schema（前端由 js/logic.js 的 isValidQuestionBank 驗證）：
 {
@@ -26,6 +29,8 @@ import re
 import sys
 import unicodedata
 from datetime import datetime, timezone
+
+from question_gate import check_weekday_answer, fold_text, resolve_questions
 
 # 題庫的四個難度層級，順序與 js/logic.js 的 DIFFICULTIES 一致。
 # merge_question_banks 依此順序做跨難度去重：同一題文出現在多個難度時，
@@ -51,6 +56,10 @@ MIN_PER_DIFFICULTY = 3
 # 低於此門檻視為生成品質不足，workflow 必須失敗且不得更新 questions.json。
 # 設為「每難度最低題數 × 難度數」，允許偶發單題壞格式，但仍要求足夠有效新題。
 MIN_VALID_NEW_QUESTIONS = MIN_PER_DIFFICULTY * len(DIFFICULTIES)
+
+# 抽查錯誤率上限，超過就整批不入庫（Linus 2026-12-25 核准，Issue #119）。
+# 一批約 32～40 題，所以實際上抽查出 1 題有問題就會整批退回。
+MAX_AUDIT_ERROR_RATE = 0.02
 
 # 合併後每個難度的題數上限，超過時淘汰最舊的題目。
 MAX_PER_DIFFICULTY = 300
@@ -496,9 +505,79 @@ def count_newly_added(existing, merged):
     return added
 
 
-def process_generated_questions(existing, new_data):
-    """部分接受新題 → merge → 以實際新增數做門檻檢查 → 嚴格整批驗證。
+def _check_by_program(q):
+    """能用程式驗算的題目回傳 True / False；不適用回傳 None。
 
+    逐一驗算每個選項：前端以字串完全相同計分，所以「星期日」與「星期天」、
+    「68」與「68元」並列時等於有兩個正確答案，也算不通過。
+    選項只差在空白或全半形（「A」與「Ａ」）時，任何題目都不通過。
+    """
+    if len({fold_text(o) for o in q["opts"]}) < len(q["opts"]):
+        return False
+    for check in (check_arithmetic_answer, check_weekday_answer):
+        if check(q) is not None:
+            return [o for o in q["opts"] if check({**q, "a": o})] == [q["a"]]
+    return None
+
+
+def verify_generated_answers(accepted, ask):
+    """驗證新題答案，回傳只含通過題目的 {difficulty: [question, ...]}。
+
+    抽查錯誤率超過 MAX_AUDIT_ERROR_RATE 時 raise ValueError；
+    ask 的例外往外傳，未驗證的題目因此不會寫入題庫。
+    """
+    pending = [(diff, q, _check_by_program(q)) for diff in DIFFICULTIES for q in accepted[diff]]
+    dropped = [(diff, q, "程式驗算不通過") for diff, q, ok in pending if ok is False]
+    kept = [(diff, q, ok) for diff, q, ok in pending if ok is not False]
+
+    def solve_round(entries, seed):
+        """重解一輪；程式已驗算正確的題目不必再問模型。回傳 (通過, 不通過)。"""
+        unsure = [q for _, q, ok in entries if ok is None]
+        reasons = iter(resolve_questions(unsure, ask, seed))
+        passed, failed = [], []
+        for diff, q, ok in entries:
+            reason = next(reasons) if ok is None else None
+            if reason:
+                failed.append((diff, q, reason))
+            else:
+                passed.append((diff, q, ok))
+        return passed, failed
+
+    kept, failed = solve_round(kept, seed=1)
+    dropped += failed
+    audited_count = len(kept)
+    kept, audit_failed = solve_round(kept, seed=2)
+    dropped += audit_failed
+
+    ctx = {
+        "generated_count": len(pending),
+        "verified_count": len(kept),
+        "dropped_count": len(dropped),
+        "audited_count": audited_count,
+        "audit_failed_count": len(audit_failed),
+        "reasons": [
+            {"difficulty": diff, "q": q["q"], "a": q["a"], "reason": reason}
+            for diff, q, reason in dropped
+        ],
+    }
+    if len(audit_failed) > audited_count * MAX_AUDIT_ERROR_RATE:
+        log_structured("error", "新題抽查錯誤率超過上限，整批不入庫", ctx)
+        raise ValueError(
+            f"新題抽查錯誤率超過上限 {MAX_AUDIT_ERROR_RATE:.0%}："
+            f"{audited_count} 題中有 {len(audit_failed)} 題不通過"
+        )
+    log_structured("warn" if dropped else "info", "新題答案把關完成", ctx)
+
+    verified = {diff: [] for diff in DIFFICULTIES}
+    for diff, q, _ in kept:
+        verified[diff].append(q)
+    return verified
+
+
+def process_generated_questions(existing, new_data, ask):
+    """部分接受新題 → 答案把關 → merge → 以實際新增數做門檻檢查 → 嚴格整批驗證。
+
+    ask(prompt) 用來重解題目並回傳已解析的 JSON；刻意必填，避免漏接把關。
     回傳 (merged, accepted_count)；accepted_count 為 merge 後實際新增題數。
     實際新增低於 MIN_VALID_NEW_QUESTIONS、或 merge 後整批不合法時 raise ValueError。
     被排除題目會以結構化 warn log 記錄數量與原因；門檻失敗會 emit error log。
@@ -524,7 +603,7 @@ def process_generated_questions(existing, new_data):
             },
         )
 
-    merged = merge_question_banks(existing, accepted)
+    merged = merge_question_banks(existing, verify_generated_answers(accepted, ask))
     accepted_count = count_newly_added(existing, merged)
 
     if accepted_count < MIN_VALID_NEW_QUESTIONS:
@@ -683,10 +762,13 @@ def main():
 
     try:
         existing = load_existing_bank(OUTPUT_PATH)
-        raw_text = call_gemini(api_key, build_prompt(compute_type_counts(existing)))
-        new_data = parse_response_text(raw_text)
+
+        def ask(prompt):
+            return parse_response_text(call_gemini(api_key, prompt))
+
+        new_data = ask(build_prompt(compute_type_counts(existing)))
         # 逐題部分接受：無效題排除並記錄；低於門檻或 merge 後不合法則失敗，不寫檔。
-        merged, accepted_count = process_generated_questions(existing, new_data)
+        merged, accepted_count = process_generated_questions(existing, new_data, ask)
     except Exception as exc:  # noqa: BLE001 - 任何失敗都需明確中止
         log_structured(
             "error",

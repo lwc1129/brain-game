@@ -33,10 +33,13 @@ scripts/wait_vercel_deploy.sh  等指定 commit 的 Vercel 部署完成（smoke-
 api/questions.js            Vercel Serverless Function：Gemini API 代理（金鑰保管處）
 vercel.json                 Vercel 設定：API 執行時間上限；非 API 路徑轉到正式網域
 generate_questions.py       題庫擴充腳本（合併＋去重＋上限）
+question_gate.py            每週新題的答案把關（程式驗算＋模型重解），由上一支腳本使用
 seed_questions.py           一次性種題腳本（把各難度補滿到 300 題，可重現）
 rebalance_questions.py      一次性重平衡腳本（跨難度去重、題型上限、補題）
 eval/                       題庫 prompt 的難度評估工具（手動執行，不影響正式題庫）
 test_generate_questions.py  題庫腳本單元測試
+test_question_gate.py       新題答案把關的單元測試
+question_fixtures.py        上面兩個測試檔共用的假題目與假模型
 test_difficulty_eval.py     難度評估工具與 prompt 規格的單元測試
 docs/architecture-review.md 架構盤點（2026-12，記錄當時狀態）
 questions.json              動態題庫（可由 GitHub Actions 擴充，見「題庫」一節）
@@ -88,6 +91,10 @@ questions.json              動態題庫（可由 GitHub Actions 擴充，見「
 - 題庫可由 GitHub Actions 呼叫 Gemini「擴充」：新題與舊題合併、
   以正規化後的題目文字（忽略空白、全半形與標點差異）跨難度去重，同一題只留在較難的難度；
   單一題型達到該難度上限的 35%（105 題）時不再收新題；每難度上限 300 題（超過時淘汰最舊）。
+  新題入庫前要先過答案把關：純算式與星期推算由程式驗算，其餘讓模型不看答案重解，
+  答案不一致、無解或有多個答案就丟棄；留下的題目再重解一次當抽查，
+  錯誤率超過 2%（一批約 32～40 題，等於錯 1 題）或重解呼叫失敗，整批不入庫。
+  即時 AI 出題沒有這道把關。
   **每週排程目前暫停**，只能手動執行；原因與恢復條件寫在
   `.github/workflows/update_questions.yml` 開頭（見 Issue #46）。
 - 前端記錄每個難度最近 240 題（約 80 天份量），抽題時優先排除，降低重複感。
@@ -114,7 +121,7 @@ python3 -m http.server 8000   # 開啟 http://localhost:8000
 ```bash
 npm test                                         # 單元 + 整合測試
 npm run test:e2e                                 # 瀏覽器 e2e（需先 npm install --no-save playwright）
-python3 -m unittest test_generate_questions test_difficulty_eval -v   # 題庫腳本
+python3 -m unittest test_generate_questions test_question_gate test_difficulty_eval -v   # 題庫腳本
 ```
 
 CI（`.github/workflows/test.yml`）會在 PR 時跑上述三組測試，
